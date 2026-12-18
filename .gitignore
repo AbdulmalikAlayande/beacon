@@ -34,5 +34,3 @@ build/
 
 ### AI AGENTS ###
 .claude/
-/docs/adr/
-/docs/archive/
