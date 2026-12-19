@@ -119,7 +119,7 @@ Every open gap from the decision register, as work items. Each line names the ga
 - [x] G-02 The queue bean was declared twice (fixed in #23)
 - [ ] G-08 `sendBatch`, `getStatus` and `cancelScheduled` are stubs
 - [x] G-09 `NotificationStatusEntity.equals` threw when the ID was null
-- [ ] G-10 `JdbcDeduplicationStore` logs a normal duplicate at ERROR with a stack trace
+- [x] G-10 `JdbcDeduplicationStore` logged a normal duplicate at ERROR with a stack trace
 - [ ] G-11 `beacon-core` depends on `spring-boot-starter-webmvc`
 - [ ] G-12 Initializr classes, `application.properties` and `spring-boot-maven-plugin` in every module
 - [ ] G-13 `AdvancedTemplateEngine` is an empty stub
