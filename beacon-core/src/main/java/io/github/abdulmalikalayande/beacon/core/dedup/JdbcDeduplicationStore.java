@@ -7,7 +7,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.Objects;
@@ -41,17 +40,23 @@ public class JdbcDeduplicationStore implements DeduplicationStore {
 		if (StringUtils.isBlank(idempotencyKey)) {
 			throw new IllegalArgumentException("idempotencyKey must not be null or blank");
 		}
+		// ON CONFLICT DO NOTHING, not a caught constraint violation: this runs inside the host's
+		// transaction, and PostgreSQL aborts the whole transaction on any error. This way a duplicate
+		// is 0 inserted rows, so the host can catch the exception and still commit its own work.
+		String sqlQuery = """
+			INSERT INTO deduplication_store (idempotency_key) VALUES (?)
+			ON CONFLICT (idempotency_key) DO NOTHING
+			""";
+		int insertedRows;
 		try {
-			String sqlQuery = """
-				INSERT INTO deduplication_store (idempotency_key) VALUES (?)
-				""";
-			jdbcTemplate.update(sqlQuery, idempotencyKey);
-		} catch (DuplicateKeyException e) {
-			logger.error("Duplicate idempotency key detected: {}", idempotencyKey, e);
-			throw new DuplicateNotificationException(idempotencyKey);
+			insertedRows = jdbcTemplate.update(sqlQuery, idempotencyKey);
 		} catch (DataAccessException e) {
-			logger.error("Failed to persist idempotency key: {}", idempotencyKey, e);
+			logger.error("Failed to persist an idempotency key", e);
 			throw new NotificationException(e.getMessage(), e);
+		}
+		if (insertedRows == 0) {
+			logger.debug("Duplicate idempotency key rejected");
+			throw new DuplicateNotificationException(idempotencyKey);
 		}
 	}
 	
