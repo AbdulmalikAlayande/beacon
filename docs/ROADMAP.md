@@ -118,19 +118,19 @@ Every open gap from the decision register, as work items. Each line names the ga
 - [ ] G-01 `beacon-api` depends on Spring (POM, `BeaconApiApplication`, an unused `@Validated` import)
 - [x] G-02 The queue bean was declared twice (fixed in #23)
 - [ ] G-08 `sendBatch`, `getStatus` and `cancelScheduled` are stubs
-- [ ] G-09 `NotificationStatusEntity.equals` throws when the ID is null
+- [x] G-09 `NotificationStatusEntity.equals` threw when the ID was null
 - [ ] G-10 `JdbcDeduplicationStore` logs a normal duplicate at ERROR with a stack trace
 - [ ] G-11 `beacon-core` depends on `spring-boot-starter-webmvc`
 - [ ] G-12 Initializr classes, `application.properties` and `spring-boot-maven-plugin` in every module
 - [ ] G-13 `AdvancedTemplateEngine` is an empty stub
 - [ ] G-15 `deduplication_store` has no cleanup
-- [ ] G-16 Stale `//todo` in the listener
+- [x] G-16 Stale `//todo` in the listener
 - [ ] G-17 A listener failure after commit loses the notification (closed by item 6)
 - [ ] G-18 No beans for the service, listener, dedup stores, encryptor, registry or template engine (item 10)
 - [ ] G-19 `beacon-api` and the starter use the wrong groupId
 - [ ] G-20 `DeliveryTaskEntity` does not implement `Persistable`, so every insert runs a select first
 - [ ] G-21 The in-memory dedup store enforces retention only when full
-- [ ] G-22 A null `enabledChannels` throws a `NullPointerException` in the listener
+- [x] G-22 A null `enabledChannels` threw a `NullPointerException` in the listener
 - [ ] G-23 `uuidFrom` marks a derived UUID as version 4 and throws a bare `RuntimeException`
 - [ ] G-24 Null collection elements fail before validation runs
 - [ ] G-25 `notificationId` is a `UUID` in some types and a `String` in others
@@ -159,7 +159,7 @@ Every open gap from the decision register, as work items. Each line names the ga
 
 - [ ] G-03 `DatabaseNotificationQueueTest` never clears `notification_queue`
 - [x] G-42 `BeaconCoreConfigTest` failed because of G-02 (fixed in #23)
-- [ ] G-43 `putIn_null_rejectedClearly` expects a validation error that nothing raises
+- [x] G-43 `putIn_null_rejectedClearly` expected a validation error that nothing raised (fixed in #24)
 - [ ] G-44 Tests that pass for the wrong reason
 - [ ] G-45 A leftover `main` method that loops forever
 - [ ] G-46 Two `await()` calls without a timeout

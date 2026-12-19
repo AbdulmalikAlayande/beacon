@@ -24,7 +24,6 @@ import java.util.*;
 
 import static org.springframework.transaction.event.TransactionPhase.AFTER_COMMIT;
 
-//todo: To implement tests for this class.
 public class NotificationRequestedEventListener {
 
 	private final Clock clock;
@@ -90,6 +89,9 @@ public class NotificationRequestedEventListener {
 	}
 	
 	private Set<NotificationChannel> resolveEffectiveChannels(NotificationRequestedEvent event, NotificationPreference preference) {
+		if (preference.enabledChannels() == null) {
+			return Set.of();
+		}
 		Set<NotificationChannel> channels = event.hasExplicitChannels()
 				? new HashSet<>(event.preferredChannels())
 				: new HashSet<>(notificationTypeRegistry.getSupportedChannels(event.type()));

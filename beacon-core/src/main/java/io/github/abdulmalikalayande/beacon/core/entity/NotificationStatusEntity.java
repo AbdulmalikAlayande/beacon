@@ -184,7 +184,7 @@ public class NotificationStatusEntity {
 		if (this == o) return true;
 		if (o == null || getClass() != o.getClass()) return false;
 		NotificationStatusEntity that = (NotificationStatusEntity) o;
-		return id.equals(that.id);
+		return id != null && id.equals(that.id);
 	}
 	
 	@Override
