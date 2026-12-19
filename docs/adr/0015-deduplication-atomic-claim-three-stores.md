@@ -16,7 +16,7 @@ The same trigger can reach `send()` twice: a billing service fires the same webh
 - **Three stores:**
   - **In-memory** (`DefaultDeduplicationStore`): `ConcurrentHashMap.putIfAbsent`. Bounded at 100,000 keys with a one-hour retention window; when full, expired keys are removed first, then the oldest. Best effort only, and lost on restart. Its eviction is deliberately not polished further.
   - **JDBC** (`JdbcDeduplicationStore`): inserts into `deduplication_store` with `ON CONFLICT (idempotency_key) DO NOTHING`, and the unique constraint is the check. No row inserted means a duplicate, which becomes `DuplicateNotificationException`; database errors become `NotificationException`.
-  - **Redis** (`RedisDeduplicationStore`): `SET key value NX` with a TTL (one hour by default) under the namespace `beacon:dedup:`. Redis expires keys itself.
+  - **Redis** (`RedisDeduplicationStore`): `SET key value NX` with a TTL (24 hours by default since #24) under a configurable key prefix, `beacon:dedup:` by default. Redis expires keys itself.
 - **Default:** the JDBC store, with a property to select another.
 - **Rollback:** the JDBC store's insert joins the host's transaction, so its claim rolls back with the host and the host can retry the same key. The in-memory and Redis stores are outside the transaction, so after a rollback the key stays claimed and a retry is rejected. This is a documented limitation of those two stores, with no compensation.
 
