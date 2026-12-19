@@ -310,7 +310,7 @@
 - **In-memory (`DefaultDeduplicationStore`):** `ConcurrentHashMap.putIfAbsent`. Bounded at 100,000 keys with a one-hour retention window; when full, expired keys are removed first, then the oldest. Best-effort only, lost on restart. Decided not to polish its eviction further.
   - **Retention note (2026-11-02):** The one-hour window is enforced only when the map is full (`DefaultDeduplicationStore.java:62`), and `isSeen` ignores it (line 111). Below capacity, a key older than one hour is still rejected as a duplicate (G-21).
 - **JDBC (`JdbcDeduplicationStore`):** inserts into `deduplication_store` with `ON CONFLICT (idempotency_key) DO NOTHING`; the unique constraint is the check, and no inserted row means `DuplicateNotificationException`. Database errors become `NotificationException`. Changed 2026-12-19 from catching `DuplicateKeyException`, because PostgreSQL aborts the host's whole transaction on any error.
-- **Redis (`RedisDeduplicationStore`):** `SET key value NX` with a TTL (default one hour) under the namespace `beacon:dedup:`. Redis expires keys itself, so no cleanup code is needed.
+- **Redis (`RedisDeduplicationStore`):** `SET key value NX` with a TTL (default 24 hours; it was one hour until #24) under a configurable key prefix, `beacon:dedup:` by default. Redis expires keys itself, so no cleanup code is needed.
 - **Default (decided 2026-11-02, was O-04):** JDBC is the default store, and a property selects another. **Planned:** the wiring does not exist yet.
 
 ### D-072 What happens to a claimed key when the host rolls back
