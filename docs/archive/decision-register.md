@@ -555,14 +555,14 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 - **G-06** Quiet hours are not applied (D-061 not applied). **Fixed** (`QuietHoursPolicy`).
 - **G-07** Flyway uses the default history table (D-031 not applied). **Fixed for tests** (`application-test.properties`); the final form of D-031 is not built.
 - **G-08** `sendBatch`, `getStatus` and `cancelScheduled` return `null` or do nothing. *Still open* (`NotificationServiceImplementation.java:55`, `:60`, `:64-66`).
-- **G-09** `NotificationStatusEntity.equals` throws a `NullPointerException` when `id` is still null (before save). *Still open* (`NotificationStatusEntity.java:187`).
+- **G-09** `NotificationStatusEntity.equals` throws a `NullPointerException` when `id` is still null (before save). **Fixed** (2026-12-19). `DeliveryTaskEntity.equals` had a related bug, fixed at the same time: two tasks without an ID counted as equal.
 - **G-10** `JdbcDeduplicationStore` logs a normal duplicate at ERROR level, with a stack trace. *Still open* (`JdbcDeduplicationStore.java:50`, seen in the 2026-11-02 test run).
 - **G-11** `beacon-core` depends on `spring-boot-starter-webmvc`, which drags a web stack into every host. *Still open.* Resolution decided in D-019.
 - **G-12** Every module (all four) contains a Spring Initializr `@SpringBootApplication` class, an `application.properties`, `HELP.md` and `spring-boot-maven-plugin`. *Still open.* Resolution decided in D-018.
 - **G-13** `AdvancedTemplateEngine` is an empty stub. *Still open.* Decided: delete it (D-080).
 - **G-14** README states Spring Boot 3.2+; the build uses 4.0.6. *Still open.* Documentation gap, not a code finding: fixed by the README rewrite in Phase 3 of the documentation rebuild.
 - **G-15** `deduplication_store` has no cleanup. *Still open* (O-07).
-- **G-16** The listener class still carries a `//todo: To implement tests for this class.` comment, although `NotificationIngestionTransactionalTest` now covers it. *Still open* (listener line 27).
+- **G-16** The listener class still carries a `//todo: To implement tests for this class.` comment, although `NotificationIngestionTransactionalTest` now covers it. **Fixed** (2026-12-19): the comment was removed.
 
 ### 13.2 Gaps added on 2026-11-02: production code and schema
 
@@ -571,7 +571,7 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 - **G-19** `beacon-api` and `beacon-spring-boot-starter` use groupId `io.github.abdulmalikalayande.beacon`; the decision is `io.github.abdulmalikalayande` for every module. Breaks D-017.
 - **G-20** `DeliveryTaskEntity` does not implement `Persistable` and has no `@Version`, so `deliveryTaskRepository.save()` in `DatabaseNotificationQueue.enqueue` calls `merge()` and runs a select before every insert. See D-038.
 - **G-21** `DefaultDeduplicationStore` enforces its one-hour retention only when the map is full (line 62), and `isSeen` ignores expiry (line 111). Below capacity, a key older than one hour is still rejected. The size check and eviction are not atomic (the code's own comments say so). See D-071.
-- **G-22** `NotificationRequestedEventListener` line 96 calls `channels.retainAll(preference.enabledChannels())`, which throws a `NullPointerException` when the host returns a null `enabledChannels`.
+- **G-22** `NotificationRequestedEventListener` line 96 calls `channels.retainAll(preference.enabledChannels())`, which throws a `NullPointerException` when the host returns a null `enabledChannels`. **Fixed** (2026-12-19): a null is treated as no enabled channels, so nothing is queued.
 - **G-23** `NotificationServiceImplementation.uuidFrom` marks a deterministic, name-based UUID as version 4 (random) (lines 85-86) and turns any failure into a bare `RuntimeException` (line 92).
 - **G-24** `List.copyOf` and `Map.copyOf` in the request records throw a `NullPointerException` for a null element before Bean Validation runs, so `List<@NotNull …>` never reports the violation. Null context values fail the same way.
 - **G-25** `notificationId` is a `UUID` in `DeliveryTask`, the event and the tables, but a `String` in `NotificationResponse`, `NotificationStatusRecord`, `NotificationStatusEvent`, `ProviderWebhookPayload`, `NotificationService.getStatus` and `cancelScheduled`, `NotificationStatusTracker.get`, and the dedup lock methods.
@@ -599,7 +599,7 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 ### 13.4 Gaps added on 2026-11-02: tests
 
 - **G-42** `BeaconCoreConfigTest` (4 tests) failed: the runner loads `BeaconCoreConfig`, whose queue bean needed a `DeliveryTaskRepository` the runner does not provide. Caused by G-02. **Fixed** with G-02 (2026-11-02); confirmed by running: 4 of 4 failed before the fix, 4 of 4 pass after it.
-- **G-43** `DatabaseNotificationQueueTest.putIn_null_rejectedClearly` (lines 131-134) expects `ConstraintViolationException`, but nothing validates `enqueue`; it is likely to hit a `NullPointerException` instead (not run).
+- **G-43** `DatabaseNotificationQueueTest.putIn_null_rejectedClearly` (lines 131-134) expects `ConstraintViolationException`, but nothing validates `enqueue`; it is likely to hit a `NullPointerException` instead (not run). **Fixed** in #24: `enqueue(null)` throws `ConstraintViolationException`.
 - **G-44** Tests that pass for the wrong reason: `TransactionalOutboxRepositoryTest:174-193` checks the wrong repository; `TransactionalOutboxRepositoryTest:104` compares the cached instance with itself; `TransactionalOutboxRepositoryTest` Variant1 (lines 129-153) uses the database's `NOW()` and a `type` of `"WELCOME"`; `JdbcDeduplicationStoreTest:71-77` and `BeaconCoreApplicationTests` are empty.
 - **G-45** `TransactionalOutboxRepositoryTest:226-247` holds a leftover `main` that loops forever and has an inverted condition at line 242.
 - **G-46** Two `await()` calls have no timeout and can hang the build: `DefaultDeduplicationStoreTest:182-184`, `NotificationServiceImplementationTest:270-272`.
