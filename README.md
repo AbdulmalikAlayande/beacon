@@ -5,7 +5,6 @@
 Push, SMS, and email — with idempotency, automatic retries, provider fallback, and zero required infrastructure. Add the starter, implement one interface, and send.
 
 [![Build](https://github.com/AbdulmalikAlayande/beacon/actions/workflows/ci.yml/badge.svg)](https://github.com/AbdulmalikAlayande/beacon/actions)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Status: Active Development](https://img.shields.io/badge/status-active%20development-yellow)](https://github.com/AbdulmalikAlayande/beacon)
 
 > **Status:** Beacon is in active development. The core pipeline (ingestion, deduplication, database-backed queue, template engine) is built and tested. Provider adapters and the pluggable queue backends (Kafka, RabbitMQ) are in progress. The API contracts in `beacon-api` are stable. Internal implementation details may still change.
@@ -338,4 +337,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE).
+Not decided yet (O-18 in [`docs/ROADMAP.md`](docs/ROADMAP.md)).

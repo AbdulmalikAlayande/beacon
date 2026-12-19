@@ -10,8 +10,8 @@ Docs: decisions in [`docs/adr/`](docs/adr/README.md), status in [`docs/ROADMAP.m
 
 ## Working agreement (read first)
 
-- **Abdulmalik writes all production code.** Claude explains, reviews, finds bugs, and writes tests or documents only when he asks.
-- When something in his code needs changing, point to the file and lines. Do not rewrite the file.
+- **Claude writes production code, tests and documents.** Abdulmalik reviews every change.
+- Change only what the task needs. Follow the module and architecture rules below, and write the failing test first.
 - Plain language, big picture first, one step at a time. Answer the question that was asked; do not pile on alternatives.
 - Check the latest code before listing what is left. Never repeat stale or already-fixed items.
 - Claude never pushes to `main` and never merges a pull request.

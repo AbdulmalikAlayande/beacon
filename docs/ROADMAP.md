@@ -1,7 +1,7 @@
 # Beacon roadmap
 
 - Purpose: the single place that records what is built, what is next, which code findings are open, and which decisions are still open.
-- Document status: Draft, last checked against the code on 2026-11-02
+- Document status: Draft, circuit breaker, G-02 and G-42 rechecked on 2026-12-18; everything else last checked against the code on 2026-11-02
 
 ## How to read this file
 
@@ -80,7 +80,8 @@ Decisions: [ADR 0016](adr/0016-simple-template-engine-render-at-worker.md), [ADR
 - [ ] Decrypt the context, look up the user again, render the template
 - [ ] Suppression check before sending (`SuppressionList` implementation)
 - [ ] Outbound rate limiter (token bucket per provider)
-- [ ] Circuit breaker per provider, with fallback; a 429 never trips it
+- [x] Circuit breaker per provider (`DefaultProviderCircuitBreaker`, #21)
+- [ ] Fall back to the next provider when a circuit is open; never record a 429 as a failure
 - [ ] On success: delete the queue row, status `SENT` with the provider's name
 - [ ] Tests proving no personal data in logs or failure reasons
 - Open: O-08 (the delivery-lock methods)
@@ -115,7 +116,7 @@ Every open gap from the decision register, as work items. Each line names the ga
 ### Production code and schema
 
 - [ ] G-01 `beacon-api` depends on Spring (POM, `BeaconApiApplication`, an unused `@Validated` import)
-- [ ] G-02 The queue bean is declared twice (`BeaconCoreConfig` and `BeaconQueueConfig`)
+- [x] G-02 The queue bean was declared twice (fixed in #23)
 - [ ] G-08 `sendBatch`, `getStatus` and `cancelScheduled` are stubs
 - [ ] G-09 `NotificationStatusEntity.equals` throws when the ID is null
 - [ ] G-10 `JdbcDeduplicationStore` logs a normal duplicate at ERROR with a stack trace
@@ -157,7 +158,7 @@ Every open gap from the decision register, as work items. Each line names the ga
 ### Tests
 
 - [ ] G-03 `DatabaseNotificationQueueTest` never clears `notification_queue`
-- [ ] G-42 `BeaconCoreConfigTest` is likely to fail because of G-02
+- [x] G-42 `BeaconCoreConfigTest` failed because of G-02 (fixed in #23)
 - [ ] G-43 `putIn_null_rejectedClearly` expects a validation error that nothing raises
 - [ ] G-44 Tests that pass for the wrong reason
 - [ ] G-45 A leftover `main` method that loops forever
