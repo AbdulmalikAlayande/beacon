@@ -1,7 +1,7 @@
 # 0015. Deduplication claims a key in one atomic step, with three stores
 
 - Status: Accepted
-- Date: 2026-11-02
+- Date: 2026-11-02, amended 2026-12-19
 - Register entries: D-039, D-070, D-071, D-072
 - Document status: Approved, last checked against the code on 2026-11-02
 
@@ -15,7 +15,7 @@ The same trigger can reach `send()` twice: a billing service fires the same webh
 - **A separate table** for the JDBC store: `deduplication_store`, with `UNIQUE (idempotency_key)`.
 - **Three stores:**
   - **In-memory** (`DefaultDeduplicationStore`): `ConcurrentHashMap.putIfAbsent`. Bounded at 100,000 keys with a one-hour retention window; when full, expired keys are removed first, then the oldest. Best effort only, and lost on restart. Its eviction is deliberately not polished further.
-  - **JDBC** (`JdbcDeduplicationStore`): inserts into `deduplication_store`, and the unique constraint is the check. `DuplicateKeyException` becomes `DuplicateNotificationException`; other database errors become `NotificationException`.
+  - **JDBC** (`JdbcDeduplicationStore`): inserts into `deduplication_store` with `ON CONFLICT (idempotency_key) DO NOTHING`, and the unique constraint is the check. No row inserted means a duplicate, which becomes `DuplicateNotificationException`; database errors become `NotificationException`.
   - **Redis** (`RedisDeduplicationStore`): `SET key value NX` with a TTL (one hour by default) under the namespace `beacon:dedup:`. Redis expires keys itself.
 - **Default:** the JDBC store, with a property to select another.
 - **Rollback:** the JDBC store's insert joins the host's transaction, so its claim rolls back with the host and the host can retry the same key. The in-memory and Redis stores are outside the transaction, so after a rollback the key stays claimed and a retry is rejected. This is a documented limitation of those two stores, with no compensation.
@@ -23,12 +23,14 @@ The same trigger can reach `send()` twice: a billing service fires the same webh
 ## Consequences
 
 - Two simultaneous requests with the same key can never both pass.
+- A duplicate raises no database error, so the host can catch `DuplicateNotificationException` and still commit its transaction. The exception is a host transaction at `REPEATABLE READ` or stricter: if another transaction claimed the key after the host's transaction took its snapshot, PostgreSQL reports a serialization failure, and the host must retry its transaction as it would for any other.
 - Only the JDBC store gives a correct retry after a host rollback. A host that chooses the in-memory or Redis store accepts that limitation.
 - Nothing yet deletes old rows from `deduplication_store`, so it grows forever. Retention is open (O-07); the `created_at` index already exists for a cleanup job.
 - `acquireDeliveryLock` and `releaseDeliveryLock` remain on the port as stubs. Whether they stay is open until item 8 (O-08).
 
 ## Alternatives rejected
 
+- **A plain insert that catches `DuplicateKeyException`** (the first version, replaced 2026-12-19). Rejected because PostgreSQL aborts the whole transaction on any error, so a duplicate stopped the host from committing its own work.
 - **Read first, then write.** Rejected because two simultaneous calls can both pass the read.
 - **`isDuplicate` on the port.** Removed because it did the same as `isSeen`.
 - **Using the per-channel constraint on `notification_status`.** Rejected because deduplication happens before the channels are known.
@@ -41,10 +43,9 @@ The same trigger can reach `send()` twice: a billing service fires the same webh
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/dedup/JdbcDeduplicationStore.java`
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/dedup/RedisDeduplicationStore.java`
 - `beacon-core/src/main/resources/db/migration/beacon/V2__create_deduplication_store.sql`
-- Tests: `DefaultDeduplicationStoreTest`, `JdbcDeduplicationStoreTest`, `RedisDeduplicationStoreTest` (each with a 20-thread same-key race); `NotificationIngestionTransactionalTest.rolledBackSend_releasesDedupClaim_retrySucceeds`.
+- Tests: `DefaultDeduplicationStoreTest`, `JdbcDeduplicationStoreTest`, `RedisDeduplicationStoreTest` (each with a 20-thread same-key race); `JdbcDeduplicationStoreTest.duplicateInsideHostTransaction_hostCanCatchItAndStillCommit`; `NotificationIngestionTransactionalTest.rolledBackSend_releasesDedupClaim_retrySucceeds`.
 - Not yet true:
   - The in-memory store enforces its retention only when full, and `isSeen` ignores expiry (register G-21).
   - `deduplication_store` gets its ID and `created_at` from the database (G-29).
-  - The JDBC store logs a normal duplicate at ERROR with a stack trace (G-10).
   - No test documents the in-memory and Redis rollback limitation (G-50).
 - Not built yet: the default-store wiring and its selection property.

@@ -309,7 +309,7 @@
 - **Status:** Accepted, in code.
 - **In-memory (`DefaultDeduplicationStore`):** `ConcurrentHashMap.putIfAbsent`. Bounded at 100,000 keys with a one-hour retention window; when full, expired keys are removed first, then the oldest. Best-effort only, lost on restart. Decided not to polish its eviction further.
   - **Retention note (2026-11-02):** The one-hour window is enforced only when the map is full (`DefaultDeduplicationStore.java:62`), and `isSeen` ignores it (line 111). Below capacity, a key older than one hour is still rejected as a duplicate (G-21).
-- **JDBC (`JdbcDeduplicationStore`):** inserts into `deduplication_store`; the unique constraint is the check. `DuplicateKeyException` becomes `DuplicateNotificationException`; other database errors become `NotificationException`.
+- **JDBC (`JdbcDeduplicationStore`):** inserts into `deduplication_store` with `ON CONFLICT (idempotency_key) DO NOTHING`; the unique constraint is the check, and no inserted row means `DuplicateNotificationException`. Database errors become `NotificationException`. Changed 2026-12-19 from catching `DuplicateKeyException`, because PostgreSQL aborts the host's whole transaction on any error.
 - **Redis (`RedisDeduplicationStore`):** `SET key value NX` with a TTL (default one hour) under the namespace `beacon:dedup:`. Redis expires keys itself, so no cleanup code is needed.
 - **Default (decided 2026-11-02, was O-04):** JDBC is the default store, and a property selects another. **Planned:** the wiring does not exist yet.
 
@@ -556,7 +556,7 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 - **G-07** Flyway uses the default history table (D-031 not applied). **Fixed for tests** (`application-test.properties`); the final form of D-031 is not built.
 - **G-08** `sendBatch`, `getStatus` and `cancelScheduled` return `null` or do nothing. *Still open* (`NotificationServiceImplementation.java:55`, `:60`, `:64-66`).
 - **G-09** `NotificationStatusEntity.equals` throws a `NullPointerException` when `id` is still null (before save). **Fixed** (2026-12-19). `DeliveryTaskEntity.equals` had a related bug, fixed at the same time: two tasks without an ID counted as equal.
-- **G-10** `JdbcDeduplicationStore` logs a normal duplicate at ERROR level, with a stack trace. *Still open* (`JdbcDeduplicationStore.java:50`, seen in the 2026-11-02 test run).
+- **G-10** `JdbcDeduplicationStore` logs a normal duplicate at ERROR level, with a stack trace. **Fixed** (2026-12-19): a duplicate is logged at DEBUG, without the key or a stack trace.
 - **G-11** `beacon-core` depends on `spring-boot-starter-webmvc`, which drags a web stack into every host. *Still open.* Resolution decided in D-019.
 - **G-12** Every module (all four) contains a Spring Initializr `@SpringBootApplication` class, an `application.properties`, `HELP.md` and `spring-boot-maven-plugin`. *Still open.* Resolution decided in D-018.
 - **G-13** `AdvancedTemplateEngine` is an empty stub. *Still open.* Decided: delete it (D-080).

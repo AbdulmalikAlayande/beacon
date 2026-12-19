@@ -3,12 +3,17 @@ package io.github.abdulmalikalayande.beacon.core.dedup;
 import io.github.abdulmalikalayande.beacon.api.exception.DuplicateNotificationException;
 import io.github.abdulmalikalayande.beacon.api.port.DeduplicationStore;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.jdbc.test.autoconfigure.JdbcTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
 import java.util.UUID;
@@ -100,13 +105,6 @@ class JdbcDeduplicationStoreTest {
 			String newKey = UUID.randomUUID().toString();
 			
 			store.markSeen(newKey);
-			// Although this call triggers an error as expected which is handled, postgres does something funny.
-			// In Postgres, once any statement fails inside a transaction, Postgres aborts the entire transaction.
-			// Every subsequent command in that same transaction is refused with exactly this message:
-			// "current transaction is aborted, commands ignored until end of transaction block".
-			// The transaction is poisoned. It won't accept anything else until we roll back.
-			
-			// "Postgres aborts a transaction on any error" and "@JdbcTest runs each test in one transaction."
 			assertThrows(DuplicateNotificationException.class, () -> store.markSeen(newKey));
 			
 			Integer rowCount = jdbcTemplate.queryForObject(
@@ -135,6 +133,53 @@ class JdbcDeduplicationStoreTest {
 			DuplicateNotificationException exception = assertThrows(DuplicateNotificationException.class, () -> store.markSeen(newKey));
 			assertTrue(exception.getMessage().contains(newKey));
 			assertEquals("Duplicate notification rejected for idempotencyKey: " + newKey, exception.getMessage());
+		}
+	}
+	
+	@Nested
+	@ExtendWith(OutputCaptureExtension.class)
+	@DisplayName("markSeen — a duplicate inside the host's transaction must not break that transaction")
+	class DuplicateInsideHostTransactionTests {
+		
+		@Test
+		@Transactional(propagation = Propagation.NOT_SUPPORTED)
+		@DisplayName("the host can catch the duplicate, keep working, and commit in the same transaction")
+		void duplicateInsideHostTransaction_hostCanCatchItAndStillCommit() {
+			String duplicatedKey = UUID.randomUUID().toString();
+			String laterHostWork = UUID.randomUUID().toString();
+			store.markSeen(duplicatedKey);
+			TransactionTemplate hostTransaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+			
+			try {
+				hostTransaction.executeWithoutResult(status -> {
+					assertThrows(DuplicateNotificationException.class, () -> store.markSeen(duplicatedKey));
+					// Any statement stands in for the host's own work here. PostgreSQL refuses it
+					// if the duplicate raised a database error and aborted the transaction.
+					jdbcTemplate.update("INSERT INTO deduplication_store (idempotency_key) VALUES (?)", laterHostWork);
+				});
+				
+				assertEquals(1, rowsFor(laterHostWork), "the host's work after the duplicate must be committed");
+				assertEquals(1, rowsFor(duplicatedKey), "the duplicate must not add a second row");
+			} finally {
+				jdbcTemplate.update("DELETE FROM deduplication_store WHERE idempotency_key IN (?, ?)", duplicatedKey, laterHostWork);
+			}
+		}
+		
+		@Test
+		@DisplayName("a normal duplicate does not put the idempotency key in the logs")
+		void duplicate_doesNotLogTheKey(CapturedOutput output) {
+			String key = UUID.randomUUID().toString();
+			store.markSeen(key);
+			
+			assertThrows(DuplicateNotificationException.class, () -> store.markSeen(key));
+			
+			assertFalse(output.getAll().contains(key), "the idempotency key must not be logged");
+		}
+		
+		private int rowsFor(String key) {
+			Integer count = jdbcTemplate.queryForObject(
+					"SELECT COUNT(*) FROM deduplication_store WHERE idempotency_key = ?", Integer.class, key);
+			return count == null ? 0 : count;
 		}
 	}
 	
