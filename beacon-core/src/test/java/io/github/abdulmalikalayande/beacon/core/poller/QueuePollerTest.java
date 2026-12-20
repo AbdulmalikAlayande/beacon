@@ -20,6 +20,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -28,6 +29,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 
+import static io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel.EMAIL;
+import static io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel.PUSH;
+import static io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel.SMS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -35,6 +39,7 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -81,7 +86,7 @@ class QueuePollerTest {
 	@DisplayName("a round hands every claimed task to the handler")
 	void everyClaimedTaskReachesTheHandler() {
 		List<ClaimedTask> claimed = claimed(3);
-		when(queue.claim(3)).thenReturn(claimed);
+		when(queue.claim(SMS, 3)).thenReturn(claimed);
 
 		poller.round();
 		poller.stop();
@@ -96,7 +101,7 @@ class QueuePollerTest {
 		poller.stop();
 
 		assertThat(delivered).isEmpty();
-		verify(queue).claim(3);
+		verify(queue).claim(SMS, 3);
 	}
 
 	@Test
@@ -107,14 +112,14 @@ class QueuePollerTest {
 		InOrder steps = inOrder(queue, expander);
 		steps.verify(queue).recoverStuck(STUCK);
 		steps.verify(expander).expandReady(anyInt());
-		steps.verify(queue).claim(3);
+		steps.verify(queue).claim(SMS, 3);
 	}
 
 	@Test
 	@DisplayName("a task that another server has taken in the meantime is not delivered")
 	void lostClaim_isNotDelivered() {
 		List<ClaimedTask> claimed = claimed(2);
-		when(queue.claim(3)).thenReturn(claimed);
+		when(queue.claim(SMS, 3)).thenReturn(claimed);
 		when(queue.refreshClaim(claimed.get(0))).thenReturn(false);
 
 		poller.round();
@@ -130,23 +135,71 @@ class QueuePollerTest {
 	void claimsOnlyWhatItCanStart() {
 		QueuePoller busyPoller = opened(2, task -> { awaitRelease(); delivered.add(task); });
 		List<ClaimedTask> one = claimed(1);
-		when(queue.claim(2)).thenReturn(one).thenReturn(List.of());
-		when(queue.claim(1)).thenReturn(claimed(1));
+		when(queue.claim(SMS, 2)).thenReturn(one).thenReturn(List.of());
+		when(queue.claim(SMS, 1)).thenReturn(claimed(1));
 
 		busyPoller.round();
 		busyPoller.round();
 		clearInvocations(queue);
 		busyPoller.round();
 
-		verify(queue, never()).claim(anyInt());
+		verify(queue, never()).claim(eq(SMS), anyInt());
 
 		release.countDown();
 		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
 			busyPoller.round();
-			verify(queue).claim(2);
+			verify(queue).claim(SMS, 2);
 		});
 		busyPoller.stop();
 		assertThat(delivered).hasSize(2);
+	}
+
+	// ---- one channel cannot stop another ----
+
+	@Test
+	@DisplayName("every channel is asked for, each with as many tasks as its own threads can take")
+	void everyChannelIsClaimedSeparately() {
+		poller.round();
+
+		verify(queue).claim(SMS, 3);
+		verify(queue).claim(EMAIL, 3);
+		verify(queue).claim(PUSH, PollerSettings.DEFAULT_THREADS);
+	}
+
+	@Test
+	@DisplayName("while one channel's deliveries hang, the others are still claimed and delivered")
+	void hangingChannel_doesNotStopTheOthers() {
+		QueuePoller smsHangs = opened(2, task -> {
+			if (task.channel() == SMS) awaitRelease();
+			delivered.add(task);
+		});
+		List<ClaimedTask> email = claimed(1, EMAIL);
+		when(queue.claim(SMS, 2)).thenReturn(claimed(2));
+		smsHangs.round(); // every SMS thread is taken now
+		when(queue.claim(EMAIL, 2)).thenReturn(email).thenReturn(List.of());
+
+		smsHangs.round();
+
+		await().atMost(Duration.ofSeconds(20)).until(() -> !delivered.isEmpty());
+		assertThat(delivered).containsExactly(email.get(0).task());
+		release.countDown();
+		smsHangs.stop();
+	}
+
+	@Test
+	@DisplayName("if claiming fails for one channel, the others are still claimed")
+	void failingClaim_doesNotStopTheOtherChannels() {
+		for (NotificationChannel channel : NotificationChannel.values()) {
+			clearInvocations(queue);
+			when(queue.claim(any(), anyInt())).thenAnswer(call -> {
+				if (call.getArgument(0) == channel) throw new IllegalStateException("claim failed");
+				return List.of();
+			});
+
+			poller.round();
+
+			verify(queue, times(NotificationChannel.values().length)).claim(any(), anyInt());
+		}
 	}
 
 	// ---- expanding ----
@@ -172,7 +225,7 @@ class QueuePollerTest {
 		poller.round();
 
 		verify(expander, times(2)).expandReady(1);
-		verify(queue).claim(3);
+		verify(queue).claim(SMS, 3);
 	}
 
 	// ---- failures ----
@@ -186,13 +239,13 @@ class QueuePollerTest {
 			if (task.equals(claimed.get(1).task())) throw new NoClassDefFoundError("a missing provider library");
 			delivered.add(task);
 		});
-		when(queue.claim(3)).thenReturn(claimed).thenReturn(List.of());
+		when(queue.claim(SMS, 3)).thenReturn(claimed).thenReturn(List.of());
 
 		failing.round();
 		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
 			clearInvocations(queue);
 			failing.round();
-			verify(queue).claim(3);
+			verify(queue).claim(SMS, 3);
 		});
 		failing.stop();
 
@@ -204,7 +257,7 @@ class QueuePollerTest {
 	void failingStep_doesNotStopTheNextOnes() {
 		when(queue.recoverStuck(STUCK)).thenThrow(new IllegalStateException("database is down"));
 		when(expander.expandReady(anyInt())).thenThrow(new IllegalStateException("database is down"));
-		when(queue.claim(3)).thenReturn(claimed(1));
+		when(queue.claim(SMS, 3)).thenReturn(claimed(1));
 
 		poller.round();
 		poller.stop();
@@ -215,7 +268,7 @@ class QueuePollerTest {
 	@Test
 	@DisplayName("a round never throws, whatever fails, and the next round works again")
 	void roundNeverThrows() {
-		when(queue.claim(3)).thenThrow(new StackOverflowError()).thenThrow(new IllegalStateException("database is down"))
+		when(queue.claim(SMS, 3)).thenThrow(new StackOverflowError()).thenThrow(new IllegalStateException("database is down"))
 				.thenReturn(claimed(1));
 
 		assertThatCode(() -> { poller.round(); poller.round(); poller.round(); }).doesNotThrowAnyException();
@@ -229,7 +282,7 @@ class QueuePollerTest {
 	void failuresAreLoggedWithoutTheirMessage(CapturedOutput output) {
 		List<ClaimedTask> claimed = claimed(1);
 		QueuePoller failing = opened(3, task -> { throw new IllegalStateException("bad number +2348012345678"); });
-		when(queue.claim(3)).thenReturn(claimed);
+		when(queue.claim(SMS, 3)).thenReturn(claimed);
 
 		failing.round();
 		failing.stop();
@@ -251,7 +304,7 @@ class QueuePollerTest {
 	@Test
 	@DisplayName("it goes on almost at once after claiming or expanding something")
 	void busyRound_waitsBriefly() {
-		when(queue.claim(3)).thenReturn(claimed(1)).thenReturn(List.of());
+		when(queue.claim(SMS, 3)).thenReturn(claimed(1)).thenReturn(List.of());
 		poller.round();
 		assertThat(poller.delayToNextRound()).isEqualTo(BUSY);
 
@@ -264,7 +317,7 @@ class QueuePollerTest {
 	@DisplayName("it looks again soon while all threads are busy, because more tasks may be waiting")
 	void allThreadsBusy_waitsBriefly() {
 		QueuePoller full = opened(1, task -> awaitRelease());
-		when(queue.claim(1)).thenReturn(claimed(1));
+		when(queue.claim(SMS, 1)).thenReturn(claimed(1));
 		full.round();
 		full.round();
 
@@ -276,7 +329,7 @@ class QueuePollerTest {
 	@Test
 	@DisplayName("after a failure it waits 2 seconds, so a database that is down is not hammered")
 	void failedRound_waitsLong() {
-		when(queue.claim(3)).thenReturn(claimed(1));
+		when(queue.claim(SMS, 3)).thenReturn(claimed(1));
 		when(expander.expandReady(anyInt())).thenThrow(new IllegalStateException("database is down"));
 
 		poller.round();
@@ -308,7 +361,7 @@ class QueuePollerTest {
 		poller.round();
 
 		verify(expander, times(1)).expandReady(1);
-		verify(queue, never()).claim(anyInt());
+		verify(queue, never()).claim(any(), anyInt());
 	}
 
 	@Test
@@ -320,7 +373,7 @@ class QueuePollerTest {
 			awaitRelease();
 			delivered.add(task);
 		});
-		when(queue.claim(1)).thenReturn(claimed(1));
+		when(queue.claim(SMS, 1)).thenReturn(claimed(1));
 		slow.round();
 		assertThat(deliveryStarted.await(20, TimeUnit.SECONDS)).isTrue();
 
@@ -344,7 +397,7 @@ class QueuePollerTest {
 			delivered.add(task);
 		}, settings(1, Duration.ofMillis(50)), nanoTime::get);
 		hanging.open();
-		when(queue.claim(1)).thenReturn(claimed(1));
+		when(queue.claim(SMS, 1)).thenReturn(claimed(1));
 		hanging.round();
 		assertThat(deliveryStarted.await(20, TimeUnit.SECONDS)).isTrue();
 
@@ -358,7 +411,7 @@ class QueuePollerTest {
 	void canBeStartedAgain() {
 		poller.stop();
 		poller.open();
-		when(queue.claim(3)).thenReturn(claimed(1));
+		when(queue.claim(SMS, 3)).thenReturn(claimed(1));
 
 		poller.round();
 		poller.stop();
@@ -386,12 +439,23 @@ class QueuePollerTest {
 	@DisplayName("settings that cannot work are rejected at startup")
 	void badSettings_areRejected() {
 		Duration ok = Duration.ofSeconds(1);
+		Map<NotificationChannel, Integer> one = Map.of(SMS, 1);
 		assertThatCode(PollerSettings::defaults).doesNotThrowAnyException();
-		assertThatThrownBy(() -> new PollerSettings(Duration.ZERO, ok, 1, ok, 1, ok, ok)).isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> new PollerSettings(ok, ok, 0, ok, 1, ok, ok)).isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> new PollerSettings(ok, ok, 1, ok, 0, ok, ok)).isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> new PollerSettings(ok, ok, 1, ok, 1, Duration.ofSeconds(-1), ok)).isInstanceOf(IllegalArgumentException.class);
-		assertThatThrownBy(() -> new PollerSettings(ok, ok, 1, ok, 1, ok, null)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> new PollerSettings(Duration.ZERO, ok, 1, ok, one, ok, ok)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> new PollerSettings(ok, ok, 0, ok, one, ok, ok)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> new PollerSettings(ok, ok, 1, ok, Map.of(SMS, 0), ok, ok)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> new PollerSettings(ok, ok, 1, ok, null, ok, ok)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> new PollerSettings(ok, ok, 1, ok, one, Duration.ofSeconds(-1), ok)).isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> new PollerSettings(ok, ok, 1, ok, one, ok, null)).isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@Test
+	@DisplayName("threads are set for each channel, and a channel that is left out gets the default")
+	void threadsAreSetPerChannel() {
+		PollerSettings settings = settings(7, STUCK);
+
+		assertThat(settings.threadsFor(SMS)).isEqualTo(7);
+		assertThat(settings.threadsFor(PUSH)).isEqualTo(PollerSettings.DEFAULT_THREADS);
 	}
 
 	// ---- helpers ----
@@ -403,7 +467,7 @@ class QueuePollerTest {
 	}
 
 	private static PollerSettings settings(int threads, Duration shutdownTimeout) {
-		return new PollerSettings(IDLE, BUSY, 4, Duration.ofSeconds(2), threads, STUCK, shutdownTimeout);
+		return new PollerSettings(IDLE, BUSY, 4, Duration.ofSeconds(2), Map.of(SMS, threads, EMAIL, threads), STUCK, shutdownTimeout);
 	}
 
 	private void awaitRelease() {
@@ -415,10 +479,14 @@ class QueuePollerTest {
 	}
 
 	private static List<ClaimedTask> claimed(int count) {
+		return claimed(count, SMS);
+	}
+
+	private static List<ClaimedTask> claimed(int count, NotificationChannel channel) {
 		UUID claimId = UUID.randomUUID();
 		Instant time = Instant.parse("2026-05-31T03:00:00Z");
 		return IntStream.range(0, count).mapToObj(i -> new ClaimedTask(claimId,
-				new DeliveryTask(UUID.randomUUID(), UUID.randomUUID(), "secret-key", "user-1", NotificationChannel.SMS,
+				new DeliveryTask(UUID.randomUUID(), UUID.randomUUID(), "secret-key", "user-1", channel,
 						NotificationType.OTP, NotificationPriority.HIGH, null, 0, time, time))).toList();
 	}
 }

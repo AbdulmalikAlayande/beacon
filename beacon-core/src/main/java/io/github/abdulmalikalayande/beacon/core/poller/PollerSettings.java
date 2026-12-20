@@ -1,6 +1,9 @@
 package io.github.abdulmalikalayande.beacon.core.poller;
 
+import io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel;
+
 import java.time.Duration;
+import java.util.Map;
 
 /**
  * How the poller behaves.
@@ -10,12 +13,15 @@ import java.time.Duration;
  * @param expandBatchSize the most requests expanded in one round
  * @param expandBudget    no further request is expanded once a round has spent this long on it, so slow
  *                        user lookups cannot hold up deliveries for long
- * @param deliveryThreads how many tasks are delivered at the same time; no more than this are claimed
+ * @param deliveryThreads how many tasks of each channel are delivered at the same time; no more than this
+ *                        are claimed. A channel that is left out gets {@link #DEFAULT_THREADS}
  * @param stuckTimeout    how long a claimed task may go without a sign of life before it is put back
  * @param shutdownTimeout how long stopping waits for running deliveries
  */
 public record PollerSettings(Duration idleDelay, Duration busyDelay, int expandBatchSize, Duration expandBudget,
-							 int deliveryThreads, Duration stuckTimeout, Duration shutdownTimeout) {
+							 Map<NotificationChannel, Integer> deliveryThreads, Duration stuckTimeout, Duration shutdownTimeout) {
+
+	public static final int DEFAULT_THREADS = 3;
 
 	public PollerSettings {
 		requirePositive("idleDelay", idleDelay);
@@ -23,12 +29,17 @@ public record PollerSettings(Duration idleDelay, Duration busyDelay, int expandB
 		requirePositive("expandBudget", expandBudget);
 		requirePositive("stuckTimeout", stuckTimeout);
 		requirePositive("shutdownTimeout", shutdownTimeout);
+		if (deliveryThreads == null || deliveryThreads.values().stream().anyMatch(threads -> threads == null || threads < 1)) {
+			throw new IllegalArgumentException("deliveryThreads must be at least 1 for every channel");
+		}
+		deliveryThreads = Map.copyOf(deliveryThreads);
 		if (expandBatchSize < 1) {
 			throw new IllegalArgumentException("expandBatchSize must be at least 1");
 		}
-		if (deliveryThreads < 1) {
-			throw new IllegalArgumentException("deliveryThreads must be at least 1");
-		}
+	}
+
+	public int threadsFor(NotificationChannel channel) {
+		return deliveryThreads.getOrDefault(channel, DEFAULT_THREADS);
 	}
 
 	private static void requirePositive(String name, Duration value) {
@@ -38,7 +49,7 @@ public record PollerSettings(Duration idleDelay, Duration busyDelay, int expandB
 	}
 
 	public static PollerSettings defaults() {
-		return new PollerSettings(Duration.ofSeconds(2), Duration.ofMillis(100), 50, Duration.ofSeconds(2), 5,
+		return new PollerSettings(Duration.ofSeconds(2), Duration.ofMillis(100), 50, Duration.ofSeconds(2), Map.of(),
 				Duration.ofMinutes(5), Duration.ofSeconds(20));
 	}
 }

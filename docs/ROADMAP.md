@@ -64,6 +64,17 @@ Decisions: [ADR 0010](adr/0010-send-writes-request-row-transactional-outbox.md),
 - [x] Fill in the stub tests for the poller (8, now `QueuePollerTest`)
 - Decided 2026-12-20: register D-141 to D-148 and D-154
 
+### Repairs before item 7
+
+An audit against the original specification found places where the work had left the plan (register, section 16).
+
+- [x] One channel cannot stop another: threads and claims for each channel (D-159)
+- [ ] Any queue can be used: the brokers are options again, `DeliveryHandler` is public, and due tasks are sent to the broker (D-160)
+- [ ] The worker lock, for tasks that arrive through a broker (D-161)
+- [ ] `beacon.*` properties and replaceable parts for everything built so far, and the encryptor interface in `beacon-api` (D-163)
+- [ ] The status history shows `PROCESSING` and goes through the status tracker; logs may hold the user ID
+- [ ] Sending on another channel when every provider for one fails, in the first version
+
 ### Item 7. Providers
 
 Decision: [ADR 0019](adr/0019-providers-classification-rate-limits-circuit-breakers.md).

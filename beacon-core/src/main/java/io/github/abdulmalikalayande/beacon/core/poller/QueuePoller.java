@@ -1,5 +1,6 @@
 package io.github.abdulmalikalayande.beacon.core.poller;
 
+import io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel;
 import io.github.abdulmalikalayande.beacon.core.delivery.DeliveryHandler;
 import io.github.abdulmalikalayande.beacon.core.expansion.RequestExpander;
 import io.github.abdulmalikalayande.beacon.core.queue.ClaimedTask;
@@ -13,11 +14,14 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Locale;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
@@ -27,9 +31,11 @@ import java.util.function.LongSupplier;
  * and hands them to the {@link DeliveryHandler}. Rounds follow each other quickly while there is work
  * and slowly when there is none.
  *
- * <p>Tasks are delivered on their own threads, and only as many are claimed as can start at once. A
- * task therefore never waits inside a server while its stuck timeout runs, and an urgent one never
- * waits behind others that were claimed earlier.
+ * <p>Every channel has delivery threads of its own, and its tasks are claimed separately. If the SMS
+ * provider hangs, only SMS waits.
+ *
+ * <p>Only as many tasks are claimed as can start at once. A task therefore never waits inside a server
+ * while its stuck timeout runs, and an urgent one never waits behind others that were claimed earlier.
  *
  * <p>Nothing that fails stops the poller: every step and every delivery is guarded on its own.
  *
@@ -53,8 +59,7 @@ public class QueuePoller implements SmartLifecycle {
 	private final Object lifecycle = new Object();
 	private volatile boolean running;
 	private volatile boolean moreWorkLikely;
-	private volatile Semaphore freeThreads;
-	private volatile ExecutorService deliveries;
+	private volatile List<Lane> lanes = List.of();
 	private ThreadPoolTaskScheduler scheduler;
 
 	public QueuePoller(DatabaseNotificationQueue queue, RequestExpander expander, DeliveryHandler handler, PollerSettings settings) {
@@ -88,16 +93,14 @@ public class QueuePoller implements SmartLifecycle {
 			scheduler.setAwaitTerminationMillis(settings.shutdownTimeout().toMillis());
 			scheduler.initialize();
 			scheduler.schedule(this::round, afterThePreviousRound());
-			log.info("Queue poller started with {} delivery threads", settings.deliveryThreads());
+			log.info("Queue poller started");
 		}
 	}
 
 	/** Makes the poller ready for rounds without starting the timer, so that tests can run them one by one. */
 	void open() {
-		CustomizableThreadFactory threads = new CustomizableThreadFactory("beacon-delivery-");
-		threads.setDaemon(true);
-		freeThreads = new Semaphore(settings.deliveryThreads());
-		deliveries = Executors.newFixedThreadPool(settings.deliveryThreads(), threads);
+		lanes = Arrays.stream(NotificationChannel.values())
+				.map(channel -> new Lane(channel, settings.threadsFor(channel))).toList();
 		moreWorkLikely = false;
 		running = true;
 	}
@@ -119,10 +122,12 @@ public class QueuePoller implements SmartLifecycle {
 				scheduler.shutdown();
 				scheduler = null;
 			}
-			deliveries.shutdown();
+			lanes.forEach(lane -> lane.threads.shutdown());
 			try {
-				if (!deliveries.awaitTermination(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
-					log.warn("Queue poller stopped while deliveries were still running");
+				for (Lane lane : lanes) {
+					if (!lane.threads.awaitTermination(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
+						log.warn("Queue poller stopped while {} deliveries were still running", lane.channel);
+					}
 				}
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
@@ -149,13 +154,20 @@ public class QueuePoller implements SmartLifecycle {
 	// ---- one round ----
 
 	void round() {
-		int recovered = guarded("recovering stuck tasks", () -> queue.recoverStuck(settings.stuckTimeout()));
-		int expanded = guarded("expanding requests", this::expandRequests);
-		int claimed = guarded("claiming tasks", this::claimAndHandOver);
+		List<Integer> results = new ArrayList<>();
+		results.add(guarded("recovering stuck tasks", () -> {
+			queue.recoverStuck(settings.stuckTimeout());
+			return 0; // recovering says nothing about whether more work is waiting; the claims below do
+		}));
+		results.add(guarded("expanding requests", this::expandRequests));
+		for (Lane lane : lanes) {
+			results.add(guarded("claiming " + lane.channel + " tasks", () -> claimAndHandOver(lane)));
+		}
 
-		boolean failed = recovered == FAILED || expanded == FAILED || claimed == FAILED;
-		// While every thread is busy nothing can be claimed, so it is unknown whether tasks are waiting.
-		moreWorkLikely = !failed && (expanded > 0 || claimed > 0 || freeThreads.availablePermits() == 0);
+		// While all threads of a channel are busy nothing can be claimed for it, so it is unknown
+		// whether tasks are waiting.
+		boolean aLaneIsFull = lanes.stream().anyMatch(Lane::isFull);
+		moreWorkLikely = !results.contains(FAILED) && (aLaneIsFull || results.stream().anyMatch(handled -> handled > 0));
 	}
 
 	/**
@@ -186,30 +198,29 @@ public class QueuePoller implements SmartLifecycle {
 		return expanded;
 	}
 
-	private int claimAndHandOver() {
+	private int claimAndHandOver(Lane lane) {
 		// Only this method takes permits, and rounds never overlap, so this many stay free.
-		int free = freeThreads.availablePermits();
+		int free = lane.free.availablePermits();
 		if (free == 0) {
 			return 0;
 		}
-		List<ClaimedTask> claimed = queue.claim(free);
-		claimed.forEach(this::handOver);
+		List<ClaimedTask> claimed = queue.claim(lane.channel, free);
+		claimed.forEach(task -> handOver(lane, task));
 		return claimed.size();
 	}
 
-	private void handOver(ClaimedTask claimed) {
-		Semaphore threads = freeThreads;
-		threads.acquireUninterruptibly();
+	private void handOver(Lane lane, ClaimedTask claimed) {
+		lane.free.acquireUninterruptibly();
 		try {
-			deliveries.execute(() -> {
+			lane.threads.execute(() -> {
 				try {
 					deliver(claimed);
 				} finally {
-					threads.release();
+					lane.free.release();
 				}
 			});
 		} catch (RejectedExecutionException e) { // stopped in the meantime; the task is recovered later
-			threads.release();
+			lane.free.release();
 		}
 	}
 
@@ -223,6 +234,26 @@ public class QueuePoller implements SmartLifecycle {
 		} catch (Throwable e) { // one bad task must not cost a delivery thread
 			// Only the type: the message comes from a provider or the host and may hold personal data.
 			log.warn("Delivering task {} failed ({})", claimed.task().taskId(), e.getClass().getSimpleName());
+		}
+	}
+
+	/** The delivery threads of one channel. They start when they are needed and end after a quiet minute. */
+	private static final class Lane {
+		private final NotificationChannel channel;
+		private final Semaphore free;
+		private final ThreadPoolExecutor threads;
+
+		private Lane(NotificationChannel channel, int size) {
+			this.channel = channel;
+			this.free = new Semaphore(size);
+			CustomizableThreadFactory names = new CustomizableThreadFactory("beacon-" + channel.name().toLowerCase(Locale.ROOT) + "-");
+			names.setDaemon(true);
+			this.threads = new ThreadPoolExecutor(size, size, 1, TimeUnit.MINUTES, new LinkedBlockingQueue<>(), names);
+			this.threads.allowCoreThreadTimeOut(true);
+		}
+
+		private boolean isFull() {
+			return free.availablePermits() == 0;
 		}
 	}
 }
