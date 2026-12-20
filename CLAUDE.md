@@ -4,7 +4,7 @@ Rules for every Claude session in this repository. Rules and links only; the lin
 
 ## What Beacon is
 
-Beacon is a Spring Boot starter that sends push, SMS and email notifications from inside a host application: the host adds the dependency, implements `UserPreferenceResolver`, and calls `NotificationService.send()`. It promises no notification for work that rolled back, no duplicate requests, and no missed sends, using nothing beyond the host's own PostgreSQL. The no-missed-sends promise is **Planned**: it holds once `send()` writes a request row (G-17, item 6). A crash right after a provider accepts a message can still send it twice (D-147). Java 21, Spring Boot 4.0.x, PostgreSQL 14+, Maven modules `beacon-api`, `beacon-core`, `beacon-spring-boot-starter`, `beacon-test`.
+Beacon is a Spring Boot starter that sends push, SMS and email notifications from inside a host application: the host adds the dependency, implements `UserPreferenceResolver`, and calls `NotificationService.send()`. It promises no notification for work that rolled back, no duplicate requests, and no missed sends, using nothing beyond the host's own PostgreSQL. A crash right after a provider accepts a message can still send it twice (D-147). Java 21, Spring Boot 4.0.x, PostgreSQL 14+, Maven modules `beacon-api`, `beacon-core`, `beacon-spring-boot-starter`, `beacon-test`.
 
 Docs: decisions in [`docs/adr/`](docs/adr/README.md), status in [`docs/ROADMAP.md`](docs/ROADMAP.md), testing in [`docs/testing.md`](docs/testing.md), contributor rules in [`CONTRIBUTING.md`](CONTRIBUTING.md), and the full decision history (D-xxx decisions, G-xx gaps, O-xx open questions) in [`docs/archive/decision-register.md`](docs/archive/decision-register.md).
 
@@ -37,9 +37,9 @@ Docs: decisions in [`docs/adr/`](docs/adr/README.md), status in [`docs/ROADMAP.m
 - Flyway owns the schema (`ddl-auto=validate`); history table `beacon_flyway_schema_history`; never edit a merged migration. ([ADR 0007](docs/adr/0007-flyway-owns-the-schema.md))
 - `notification_queue` is the small work table; `notification_status` is the permanent history, unique on `(idempotency_key, channel)`. ([ADR 0008](docs/adr/0008-two-tables-queue-and-status-history.md))
 - Entities hold data only: no `@PrePersist`/`@PreUpdate`, `EnumType.STRING`, `equals`/`hashCode` on the ID only, UUID IDs created in code. ([ADR 0009](docs/adr/0009-entity-rules.md))
-- `send()` writes one request row in the host's transaction; the queue poller expands it later. This is decided but **not built**; the code still uses the after-commit listener. ([ADR 0010](docs/adr/0010-send-writes-request-row-transactional-outbox.md), [ADR 0029](docs/adr/0029-after-commit-listener-writes-queue-rows.md))
+- `send()` writes one request row in the host's transaction; the queue poller expands it later. A duplicate must never cost the host its transaction; a database error must fail it loudly (D-158). ([ADR 0010](docs/adr/0010-send-writes-request-row-transactional-outbox.md))
 - The notification ID is derived from the idempotency key; a repeated key throws `DuplicateNotificationException`. ([ADR 0011](docs/adr/0011-notification-id-from-idempotency-key.md))
-- Channels: explicit channels or the type's channels, intersected with the user's enabled channels. Unknown user or no overlap: log and queue nothing. ([ADR 0012](docs/adr/0012-channel-resolution-and-unknown-users.md))
+- Channels: explicit channels or the type's channels, intersected with the user's enabled channels. Unknown user or no overlap: queue nothing and keep the request row, marked failed with the reason. ([ADR 0012](docs/adr/0012-channel-resolution-and-unknown-users.md))
 - Missing priority comes from the type registry. HIGH and MEDIUM ignore quiet hours; LOW waits. ([ADR 0013](docs/adr/0013-priorities-type-registry-quiet-hours.md))
 - The template context is encrypted (AES-256-GCM) while queued. ([ADR 0014](docs/adr/0014-context-encrypted-while-queued.md))
 - Deduplication claims a key in one atomic step (`markSeen`); never read first, then write. `isSeen` never decides. ([ADR 0015](docs/adr/0015-deduplication-atomic-claim-three-stores.md))

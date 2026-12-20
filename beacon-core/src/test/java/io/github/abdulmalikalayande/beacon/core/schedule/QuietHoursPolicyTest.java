@@ -1,4 +1,4 @@
-package io.github.abdulmalikalayande.beacon.core.listener;
+package io.github.abdulmalikalayande.beacon.core.schedule;
 
 import io.github.abdulmalikalayande.beacon.api.dto.NotificationPreference;
 import io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel;

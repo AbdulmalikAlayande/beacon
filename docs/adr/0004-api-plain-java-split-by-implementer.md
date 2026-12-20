@@ -30,7 +30,7 @@
 ## Alternatives rejected
 
 - **One flat `spi/` folder for every interface** (the earlier layout). Rejected because the folder name should tell you who owns the implementation.
-- **Request records without defensive copies.** Rejected because records are only shallowly immutable. Without copies, a host that changes its list or map after calling `send()` would change what Beacon queues. The copied collections are also safe to hand from the host's thread to the listener.
+- **Request records without defensive copies.** Rejected because records are only shallowly immutable. Without copies, a host that changes its list or map after calling `send()` would change what Beacon queues.
 
 ## In the code
 

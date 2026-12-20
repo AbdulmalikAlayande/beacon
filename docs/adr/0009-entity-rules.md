@@ -18,8 +18,8 @@ Beacon's JPA entities are where several earlier problems showed up:
 - Every `@Enumerated` field uses `EnumType.STRING`, never `ORDINAL`.
 - `equals` and `hashCode` compare the `id` and nothing else. Tests check stored data with field-by-field assertions, never with `equals`.
 - Entities hold data only. There are no `@PrePersist` or `@PreUpdate` callbacks. Whoever creates or changes a row sets its times from the injected `Clock`.
-- IDs are `UUID` everywhere: in the DTO, the entities, the event and the columns.
-- The task ID is created with `UUID.randomUUID()` when the `DeliveryTask` is built, in the listener. `DeliveryTaskEntity` stores it with a plain `@Id`, without `@GeneratedValue`.
+- IDs are `UUID` everywhere: in the DTO, the entities and the columns.
+- The task ID is created with `UUID.randomUUID()` when the `DeliveryTask` is built, in the expand step. `DeliveryTaskEntity` stores it with a plain `@Id`, without `@GeneratedValue`.
 
 ## Consequences
 
@@ -40,7 +40,7 @@ Beacon's JPA entities are where several earlier problems showed up:
 
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/entity/DeliveryTaskEntity.java` (plain `@Id`, string enums, ID-only `equals`)
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/entity/NotificationStatusEntity.java` (string enums, `fromTask(DeliveryTask, Clock)`)
-- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/listener/NotificationRequestedEventListener.java` (`UUID.randomUUID()` in `createDeliveryTask`)
+- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/expansion/RequestExpander.java` (`UUID.randomUUID()` in `taskFor`)
 - `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/dto/DeliveryTask.java` (`UUID taskId`, `UUID notificationId`)
 - Not yet true:
   - `NotificationStatusEntity` still lets Hibernate generate its ID (`@GeneratedValue(strategy = GenerationType.UUID)`).
