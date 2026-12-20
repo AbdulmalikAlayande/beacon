@@ -5,28 +5,18 @@ package io.github.abdulmalikalayande.beacon.api.enums;
  * delivery.
  *
  * <p>{@link #DATABASE} is the zero-infrastructure default and requires nothing
- * beyond the PostgreSQL database Beacon already uses. The remaining options are
- * opt-in for higher throughput and require the corresponding broker to be
- * available and configured by the host.
+ * beyond the PostgreSQL database Beacon already uses. To use a broker, a host
+ * supplies its own {@code NotificationQueue}.
  */
 public enum QueueType {
     
     /**
-     * Default. The {@code notification_status} table doubles as the queue, with
-     * workers polling via {@code SELECT ... FOR UPDATE SKIP LOCKED}. Durable,
+     * Default. Tasks wait in the {@code notification_queue} table, claimed
+     * via {@code SELECT ... FOR UPDATE SKIP LOCKED}. Durable,
      * survives restarts, and works across horizontally scaled host instances
      * with no extra infrastructure.
      */
     DATABASE,
-    
-    /** RabbitMQ broker. Opt-in for higher throughput. */
-    RABBITMQ,
-    
-    /** Apache Kafka. Opt-in for very high throughput and event streaming. */
-    KAFKA,
-    
-    /** Apache Pulsar. Opt-in alternative broker. */
-    PULSAR,
     
     /**
      * In-process queue (non-durable). Tasks are lost on restart.

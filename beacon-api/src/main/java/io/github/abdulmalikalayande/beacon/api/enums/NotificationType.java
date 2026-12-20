@@ -13,7 +13,7 @@ public enum NotificationType {
     /** One-time passwords. High priority, time-sensitive, bypasses quiet hours. */
     OTP,
     
-    /** Confirmation that a payment succeeded. High priority. */
+    /** Confirmation that a payment succeeded. Medium priority. */
     PAYMENT_RECEIPT,
     
     /** Notice that a payment failed. High priority. */

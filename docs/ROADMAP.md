@@ -29,7 +29,7 @@ Design decisions are in [`docs/adr/`](adr/README.md). Gap (G-xx) and open-questi
 ### Item 3. Template engine
 
 - [x] `DefaultTemplateEngine` with 25 tests
-- [ ] Delete `AdvancedTemplateEngine` (G-13)
+- [x] Delete `AdvancedTemplateEngine` (G-13)
 
 ### Item 4. Three deduplication stores
 
@@ -116,12 +116,12 @@ Every open gap from the decision register, as work items. Each line names the ga
 
 - [x] G-01 `beacon-api` depends on Spring (POM, `BeaconApiApplication`, an unused `@Validated` import)
 - [x] G-02 The queue bean was declared twice (fixed in #23)
-- [ ] G-08 `sendBatch`, `getStatus` and `cancelScheduled` are stubs
+- [ ] G-08 `sendBatch`, `getStatus` and `cancelScheduled` are not built (they now throw `UnsupportedOperationException`)
 - [x] G-09 `NotificationStatusEntity.equals` threw when the ID was null
 - [x] G-10 `JdbcDeduplicationStore` logged a normal duplicate at ERROR with a stack trace
 - [x] G-11 `beacon-core` depends on `spring-boot-starter-webmvc`
 - [x] G-12 Initializr classes, `application.properties` and `spring-boot-maven-plugin` in every module
-- [ ] G-13 `AdvancedTemplateEngine` is an empty stub
+- [x] G-13 `AdvancedTemplateEngine` is an empty stub
 - [ ] G-15 `deduplication_store` has no cleanup
 - [x] G-16 Stale `//todo` in the listener
 - [ ] G-17 A listener failure after commit loses the notification (closed by item 6)
@@ -140,9 +140,9 @@ Every open gap from the decision register, as work items. Each line names the ga
 - [ ] G-30 The `notification_status` indexes on `(status)` do not support time-range queries
 - [ ] G-31 No CHECK constraints on enum columns
 - [ ] G-32 The encryptor does not wrap Jackson exceptions and binds no additional authenticated data
-- [ ] G-33 The `PAYMENT_RECEIPT` Javadoc says "High priority"
+- [x] G-33 The `PAYMENT_RECEIPT` Javadoc says "High priority"
 - [ ] G-34 "Outbox" names in the V1 comment and test class names
-- [ ] G-35 Only `QUEUED` is ever written (O-14)
+- [x] G-35 Only `QUEUED` is written before delivery (intended, register D-156)
 
 ### Build and packaging
 
@@ -171,5 +171,4 @@ Every open gap from the decision register, as work items. Each line names the ga
 
 | ID | Question | Needed by |
 |---|---|---|
-| O-14 | Whether held tasks show `DELAYED`, and whether `CREATED` is ever written | Item 6 |
 | O-18 | Which licence | Before outside contributions |

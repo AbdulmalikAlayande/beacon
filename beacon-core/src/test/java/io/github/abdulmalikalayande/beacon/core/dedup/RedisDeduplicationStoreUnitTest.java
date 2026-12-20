@@ -228,18 +228,6 @@ class RedisDeduplicationStoreUnitTest {
 	}
 
 	@Nested
-	@DisplayName("Delivery lock stubs")
-	class DeliveryLockStubsTests {
-
-		@Test
-		@DisplayName("Delivery lock methods are stubs returning false and no-op")
-		void deliveryLocks_areStubs() {
-			assertFalse(store.acquireDeliveryLock("notif-1"));
-			assertDoesNotThrow(() -> store.releaseDeliveryLock("notif-1"));
-		}
-	}
-
-	@Nested
 	@DisplayName("Concurrency simulation")
 	class ConcurrencyTests {
 

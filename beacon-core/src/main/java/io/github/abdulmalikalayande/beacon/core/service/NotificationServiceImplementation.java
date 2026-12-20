@@ -52,17 +52,17 @@ public class NotificationServiceImplementation implements NotificationService {
 	
 	@Override
 	public NotificationResponse sendBatch(BatchNotificationRequest request) {
-		return null;
+		throw new UnsupportedOperationException("Batch sends are not supported yet");
 	}
 	
 	@Override
 	public NotificationStatusRecord getStatus(String notificationId) {
-		return null;
+		throw new UnsupportedOperationException("Status lookup is not supported yet");
 	}
 	
 	@Override
 	public void cancelScheduled(String notificationId) {
-	
+		throw new UnsupportedOperationException("Cancelling a scheduled notification is not supported yet");
 	}
 	
 	

@@ -9,11 +9,10 @@ import jakarta.validation.ConstraintViolationException;
 import org.jspecify.annotations.NonNull;
 
 import java.time.Clock;
-import java.time.Instant;
 import java.util.Collections;
 
 /**
- *
+ * The default {@link NotificationQueue}: tasks wait as rows in {@code notification_queue}.
  */
 public class DatabaseNotificationQueue implements NotificationQueue {
 	
@@ -50,12 +49,7 @@ public class DatabaseNotificationQueue implements NotificationQueue {
 	}
 	
 	@Override
-	public void enqueueDelayed(DeliveryTask task, Instant deliverAt) {
-	
-	}
-	
-	@Override
 	public void enqueueDead(DeliveryTask task, String reason) {
-	
+		throw new UnsupportedOperationException("Dead letters are not supported yet");
 	}
 }
