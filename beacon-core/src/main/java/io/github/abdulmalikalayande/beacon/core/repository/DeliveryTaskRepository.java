@@ -13,15 +13,15 @@ import java.util.UUID;
 /** All of these need a transaction, which {@code DatabaseNotificationQueue} opens. */
 public interface DeliveryTaskRepository extends JpaRepository<DeliveryTaskEntity, UUID> {
 
-	/** Locks the next tasks that are ready, skipping rows another server has locked. */
+	/** Locks the next tasks of one channel that are ready, skipping rows another server has locked. */
 	@Query(nativeQuery = true, value = """
 			SELECT * FROM notification_queue
-			WHERE status = 'QUEUED' AND available_at <= :now
+			WHERE status = 'QUEUED' AND channel = :channel AND available_at <= :now
 			ORDER BY priority_rank, available_at
 			LIMIT :batchSize
 			FOR UPDATE SKIP LOCKED
 			""")
-	List<DeliveryTaskEntity> lockReady(@Param("now") Instant now, @Param("batchSize") int batchSize);
+	List<DeliveryTaskEntity> lockReady(@Param("channel") String channel, @Param("now") Instant now, @Param("batchSize") int batchSize);
 
 	@Modifying
 	@Query("""

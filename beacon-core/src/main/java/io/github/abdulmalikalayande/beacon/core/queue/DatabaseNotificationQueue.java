@@ -1,6 +1,7 @@
 package io.github.abdulmalikalayande.beacon.core.queue;
 
 import io.github.abdulmalikalayande.beacon.api.dto.DeliveryTask;
+import io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel;
 import io.github.abdulmalikalayande.beacon.api.enums.NotificationStatus;
 import io.github.abdulmalikalayande.beacon.api.port.NotificationQueue;
 import io.github.abdulmalikalayande.beacon.core.entity.DeliveryTaskEntity;
@@ -66,7 +67,8 @@ public class DatabaseNotificationQueue implements NotificationQueue {
 	}
 	
 	/**
-	 * Takes up to {@code batchSize} tasks that are ready, the most urgent first and then the oldest.
+	 * Takes up to {@code batchSize} tasks of one channel that are ready, the most urgent first and then
+	 * the oldest.
 	 * Tasks another server is taking at this moment are skipped, not waited for.
 	 *
 	 * <p>The claim is committed before this method returns, so no transaction stays open while the
@@ -74,13 +76,13 @@ public class DatabaseNotificationQueue implements NotificationQueue {
 	 *
 	 * @return the claimed tasks in the order they should be delivered, empty when none is ready
 	 */
-	public List<ClaimedTask> claim(int batchSize) {
+	public List<ClaimedTask> claim(NotificationChannel channel, int batchSize) {
 		if (batchSize < 1) {
 			throw new IllegalArgumentException("batchSize must be at least 1");
 		}
 		return ownTransaction.execute(transaction -> {
 			Instant now = clock.instant();
-			List<DeliveryTaskEntity> ready = deliveryTaskRepository.lockReady(now, batchSize);
+			List<DeliveryTaskEntity> ready = deliveryTaskRepository.lockReady(channel.name(), now, batchSize);
 			if (ready.isEmpty()) {
 				return List.of();
 			}
