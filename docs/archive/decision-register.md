@@ -658,22 +658,27 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 - **Why:** PostgreSQL aborts the whole transaction on any error, so catching the exception did not let the host commit.
 
 ### D-141 A key reused after its dedup claim has gone is a duplicate, not a failure
+- **Status:** Accepted, in code (`RequestExpander`, 2026-12-20); nothing calls it until the poller exists.
 - **Decision:** If the expand step finds that `notification_status` already holds the key, **on any channel**, that request ends as rejected and is never retried. Idempotency keys must never be reused.
 - **Why:** The dedup claim can expire, but the status history is permanent. Without this rule such a request row would fail and retry forever. Checking the key and the channel together is not enough: if the user has since switched from EMAIL to SMS, the same request would go out again by SMS (corrected in the review of #28).
 - **Known limit:** `send()` still returns `CREATED` for such a request, although nothing is sent. This must be documented for hosts.
 
 ### D-142 A failing expansion is retried, then kept as failed
-- **Decision:** Same limit and backoff as delivery (D-144). When they run out, the request row stays, marked failed with a reason that contains no personal data.
+- **Status:** Accepted, in code (`RequestExpander`, 2026-12-20); nothing calls it until the poller exists.
+- **Decision:** Same limit and backoff as delivery (D-144). When they run out, the request row stays, marked failed. The reason is only the type of the exception, because its message comes from host code and may hold personal data.
 - **Rejected:** Writing a `FAILED` status row. `notification_status.channel` is `NOT NULL`, and a request that never expanded has no channel.
 
 ### D-143 Unknown user, or no channel overlap
+- **Status:** Accepted, in code (`RequestExpander`, 2026-12-20); nothing calls it until the poller exists.
 - **Decision:** Not retried. The request row stays, marked failed with the reason `UNKNOWN_USER` or `NO_CHANNEL`. Replaces the silent skip of D-057.
 - **Why:** The host got `CREATED`, so there must be a record of why nothing was sent.
 
 ### D-144 Retry limit and backoff
+- **Status:** Accepted, in code for the expand step (`RetryPolicy`, 2026-12-20). Delivery will use it too (item 9). The jitter adds up to a fifth of the delay.
 - **Decision:** 5 attempts in total, the first one included. Exponential backoff starting at 30 seconds, doubling each time, capped at 1 hour, with jitter. Recovering a stuck task counts as an attempt.
 
 ### D-145 What happens to a request row
+- **Status:** Accepted, in code (`RequestExpander`, 2026-12-20); nothing calls it until the poller exists.
 - **Decision:** Deleted in the same transaction as a successful expansion. Failed and rejected request rows are kept.
 - **Why:** Success is already recorded in `notification_status`; for a failure the request row is the only record.
 

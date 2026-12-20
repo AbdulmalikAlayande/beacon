@@ -7,4 +7,6 @@ import java.util.UUID;
 
 public interface NotificationStatusRepository extends JpaRepository<NotificationStatusEntity, UUID> {
 
+	/** Whether this key was already used for a notification, on any channel. */
+	boolean existsByIdempotencyKey(String idempotencyKey);
 }
