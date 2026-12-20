@@ -142,7 +142,7 @@ Every open gap from the decision register, as work items. Each line names the ga
 - [ ] G-32 The encryptor does not wrap Jackson exceptions and binds no additional authenticated data
 - [x] G-33 The `PAYMENT_RECEIPT` Javadoc says "High priority"
 - [ ] G-34 "Outbox" names in the V1 comment and test class names
-- [ ] G-35 Only `QUEUED` is ever written (O-14)
+- [x] G-35 Only `QUEUED` is written before delivery (intended, register D-156)
 
 ### Build and packaging
 
@@ -171,5 +171,4 @@ Every open gap from the decision register, as work items. Each line names the ga
 
 | ID | Question | Needed by |
 |---|---|---|
-| O-14 | Whether held tasks show `DELAYED`, and whether `CREATED` is ever written | Item 6 |
 | O-18 | Which licence | Before outside contributions |
