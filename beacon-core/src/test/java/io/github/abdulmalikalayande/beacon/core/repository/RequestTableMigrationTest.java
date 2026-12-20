@@ -101,9 +101,9 @@ class RequestTableMigrationTest {
 				""", String.class);
 
 		assertThat(indexes)
-				.contains("idx_notification_request_pending", "idx_notification_queue_claim",
+				.contains("idx_notification_request_pending", "idx_notification_queue_claim_by_channel",
 						"idx_notification_queue_stuck", "idx_notification_status_provider_message")
-				.doesNotContain("idx_notification_queue_poll");
+				.doesNotContain("idx_notification_queue_poll", "idx_notification_queue_claim");
 	}
 
 	private int insertRequest(UUID notificationId, String key, String priority) {

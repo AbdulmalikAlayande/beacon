@@ -18,13 +18,16 @@ import io.github.abdulmalikalayande.beacon.api.response.NotificationResponse;
 import io.github.abdulmalikalayande.beacon.api.service.NotificationService;
 
 import io.github.abdulmalikalayande.beacon.core.dedup.DefaultDeduplicationStore;
-import io.github.abdulmalikalayande.beacon.core.event.NotificationRequestedEvent;
+import io.github.abdulmalikalayande.beacon.core.crypto.AesGcmContextEncryptor;
+import io.github.abdulmalikalayande.beacon.core.crypto.ContextEncryptor;
+import io.github.abdulmalikalayande.beacon.core.repository.NotificationRequestWriter;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.*;
-import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.validation.beanvalidation.CustomValidatorBean;
 
 import java.time.Clock;
@@ -35,14 +38,17 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-@DisplayName("DefaultNotificationService")
+@DisplayName("NotificationServiceImplementation, with everything around it faked")
 public class NotificationServiceImplementationTest {
 	
 	Clock clock;
 	static Validator validator;
-	ApplicationEventPublisher eventPublisher;
+	final ContextEncryptor contextEncryptor = new AesGcmContextEncryptor(new byte[32]);
+	NotificationRequestWriter requests;
+	PlatformTransactionManager transactionManager;
 	NotificationService service;
 	DeduplicationStore deduplicationStore;
 	
@@ -59,8 +65,15 @@ public class NotificationServiceImplementationTest {
 	void beginEachTestWith(){
 		clock = Clock.fixed(Instant.parse("2026-07-25T15:00:00Z"), Clock.systemUTC().getZone());
 		deduplicationStore = new DefaultDeduplicationStore(clock);
-		eventPublisher = mock(ApplicationEventPublisher.class);
-		service = new NotificationServiceImplementation(clock, validator, eventPublisher, deduplicationStore);
+		requests = mock(NotificationRequestWriter.class);
+		when(requests.insert(any(), any(), any(), any())).thenReturn(true);
+		transactionManager = mock(PlatformTransactionManager.class);
+		when(transactionManager.getTransaction(any())).thenAnswer(newTransaction -> new SimpleTransactionStatus(true));
+		service = serviceUsing(deduplicationStore);
+	}
+	
+	private NotificationService serviceUsing(DeduplicationStore store) {
+		return new NotificationServiceImplementation(clock, validator, contextEncryptor, store, requests, transactionManager);
 	}
 	
 	@Nested
@@ -69,7 +82,7 @@ public class NotificationServiceImplementationTest {
 		
 		
 		@Test
-		@DisplayName("Test that request contains a blank idempotency key, request is rejected and exception is thrown, event publisher was never called")
+		@DisplayName("Test that request contains a blank idempotency key, request is rejected and exception is thrown, nothing is saved")
 		void blankIdempotencyKey_RequestIsRejected_ExceptionThrown() {
 			String idempotencyKey = "";
 			String userId = "ed567ghftry6789jwehnhjskdhrgjfk";
@@ -80,11 +93,11 @@ public class NotificationServiceImplementationTest {
 				.hasMessageContaining("idempotencyKey must not be blank")
 				.isExactlyInstanceOf(ConstraintViolationException.class);
 
-			verify(eventPublisher, never()).publishEvent(any());
+			verify(requests, never()).insert(any(), any(), any(), any());
 		}
 		
 		@Test
-		@DisplayName("Test that request contains a blank user id, request is rejected and exception is thrown, event publisher was never called")
+		@DisplayName("Test that request contains a blank user id, request is rejected and exception is thrown, nothing is saved")
 		void blankUserId_RequestIsRejected_ExceptionThrown() {
 			String idempotencyKey = "ed567ghftry6789jwehnhjskdhrgjfk";
 			String userId = "";
@@ -94,11 +107,11 @@ public class NotificationServiceImplementationTest {
 				.hasMessageContaining("userId must not be blank")
 				.isExactlyInstanceOf(ConstraintViolationException.class);
 			
-			verify(eventPublisher, never()).publishEvent(any());
+			verify(requests, never()).insert(any(), any(), any(), any());
 		}
 		
 		@Test
-		@DisplayName("Test that request contains a null notification type, request is rejected and exception is thrown, event publisher was never called")
+		@DisplayName("Test that request contains a null notification type, request is rejected and exception is thrown, nothing is saved")
 		void notificationTypeIsNull_RequestIsRejected() {
 			String idempotencyKey = "ed567ghftry6789jwehnhjskdhrgjfk";
 			String userId = "f1234tryuolfhyrieohfjed90943e";
@@ -108,18 +121,18 @@ public class NotificationServiceImplementationTest {
 				.hasMessageContaining("type must not be null")
 				.isExactlyInstanceOf(ConstraintViolationException.class);
 			
-			verify(eventPublisher, never()).publishEvent(any());
+			verify(requests, never()).insert(any(), any(), any(), any());
 		}
 		
 		@Test
-		@DisplayName("Test that a valid request is passed, validation passes and NotificationRequestedEvent is published exactly once")
-		void validRequestIsPassed_ValidationPasses_EventIsPublished() {
+		@DisplayName("Test that a valid request is passed, validation passes and one request is saved")
+		void validRequestIsPassed_ValidationPasses_RequestIsSaved() {
 			String idempotencyKey = "550e8400e29b41d4a716446655440000";
 			String userId = "f1234tryuolfhyrieohfjed90943e";
 			NotificationRequest request = createNotificationRequest(idempotencyKey, userId, ORDER_CONFIRMATION);
 			
 			assertDoesNotThrow(() -> service.send(request));
-			verify(eventPublisher, times(1)).publishEvent(any(NotificationRequestedEvent.class));
+			verify(requests, times(1)).insert(any(), any(), any(), any());
 		}
 
 		@Test
@@ -132,7 +145,7 @@ public class NotificationServiceImplementationTest {
 					.hasMessageContaining("idempotencyKey must not be blank")
 					.isExactlyInstanceOf(ConstraintViolationException.class);
 			
-			verify(eventPublisher, never()).publishEvent(any());
+			verify(requests, never()).insert(any(), any(), any(), any());
 		}
 
 		@Test
@@ -146,7 +159,7 @@ public class NotificationServiceImplementationTest {
 					.hasMessageContaining("idempotencyKey must not be blank")
 					.isExactlyInstanceOf(ConstraintViolationException.class);
 			
-			verify(eventPublisher, never()).publishEvent(any());
+			verify(requests, never()).insert(any(), any(), any(), any());
 		}
 
 		@Test
@@ -161,14 +174,14 @@ public class NotificationServiceImplementationTest {
 					.hasMessageContaining("idempotencyKey must not be blank")
 					.isExactlyInstanceOf(ConstraintViolationException.class);
 			
-			verify(eventPublisher, never()).publishEvent(any());
+			verify(requests, never()).insert(any(), any(), any(), any());
 		}
 
 		@Test
 		@DisplayName("Test that validation fails before any deduplication state is touched")
 		void invalidRequest_IsRejectedBeforeDeduplicationRuns() {
 			DeduplicationStore dedupStoreMock = mock(DeduplicationStore.class);
-			NotificationService localService = new NotificationServiceImplementation(clock, validator, eventPublisher, dedupStoreMock);
+			NotificationService localService = serviceUsing(dedupStoreMock);
 			
 			String idempotencyKey = " ";
 			String userId = "ed567ghftry6789jwehnhjskdhrgjfk";
@@ -202,8 +215,8 @@ public class NotificationServiceImplementationTest {
 	class DeduplicationTests {
 		
 		@Test
-		@DisplayName("Given a new idempotency key, send succeeds, marks key as seen, and publishes one event")
-		void newIdempotencyKey_sendSucceeds_marksSeen_andPublishesEvent() {
+		@DisplayName("Given a new idempotency key, send succeeds, marks key as seen, and saves one request")
+		void newIdempotencyKey_sendSucceeds_marksSeen_andSavesTheRequest() {
 			String idempotencyKey = "991e8400e29b41d4a716446655442211";
 			String userID = UUID.randomUUID().toString();
 			NotificationRequest request = createNotificationRequest(idempotencyKey, userID);
@@ -212,23 +225,23 @@ public class NotificationServiceImplementationTest {
 			assertNotNull(response);
 			assertEquals(idempotencyKey, response.idempotencyKey());
 			assertTrue(deduplicationStore.isSeen(idempotencyKey), "Expected key to be marked as seen after successful send");
-			verify(eventPublisher, times(1)).publishEvent(any(NotificationRequestedEvent.class));
+			verify(requests, times(1)).insert(any(), any(), any(), any());
 		}
 
 		@Test
-		@DisplayName("Given an already-seen idempotency key, second send is rejected and no second event is published")
-		void duplicateIdempotencyKey_secondSendRejected_noAdditionalPublish() {
+		@DisplayName("Given an already-seen idempotency key, second send is rejected and its request row is taken back out")
+		void duplicateIdempotencyKey_secondSendRejected_rowTakenBackOut() {
 			String idempotencyKey = "991e8400e29b41d4a716446655442211";
 			String userID = UUID.randomUUID().toString();
 			NotificationRequest request = createNotificationRequest(idempotencyKey, userID);
 			
 			service.send(request);
 			assertThrowsExactly(DuplicateNotificationException.class, ()->service.send(request), "Expected DuplicateNotificationException for duplicate key");
-			verify(eventPublisher, times(1)).publishEvent(any(NotificationRequestedEvent.class));
+			verify(requests, times(1)).delete(NotificationServiceImplementation.uuidFrom(idempotencyKey));
 		}
 		
 		@Test
-		@DisplayName("Given concurrent requests sharing one idempotency key, exactly one send succeeds and only one event is published")
+		@DisplayName("Given concurrent requests sharing one idempotency key, exactly one send succeeds and only its request row stays")
 		void concurrentRequests_sameIdempotencyKey_onlyOneSucceeds() throws Exception {
 			String idempotencyKey = "991e8400e29b41d4a716446655442211";
 			String userID = UUID.randomUUID().toString();
@@ -267,15 +280,15 @@ public class NotificationServiceImplementationTest {
 					});
 				}
 				
-				readyLatch.await();
+				assertTrue(readyLatch.await(20, TimeUnit.SECONDS), "threads were not ready in time");
 				startLatch.countDown();
-				doneLatch.await();
+				assertTrue(doneLatch.await(60, TimeUnit.SECONDS), "threads did not finish in time");
 				executor.shutdown();
 				
 				assertEquals(1, successCount.get(), "Expected exactly one successful send");
 				assertEquals(threads-1, duplicateCount.get(), "Expected N-1 duplicate sends");
 				assertEquals(0, otherFailedCount.get(), "No unexpected failures should occur");
-				verify(eventPublisher, times(1)).publishEvent(any(NotificationRequestedEvent.class));
+				verify(requests, times(threads - 1)).delete(NotificationServiceImplementation.uuidFrom(idempotencyKey));
 			}
 		}
 
@@ -283,7 +296,7 @@ public class NotificationServiceImplementationTest {
 		@DisplayName("Test that two different idempotency keys are handled independently and both requests can succeed")
 		void differentIdempotencyKeys_areHandledIndependently() {
 			DeduplicationStore dedupStoreMock = mock(DeduplicationStore.class);
-			NotificationService localService = new NotificationServiceImplementation(clock, validator, eventPublisher, dedupStoreMock);
+			NotificationService localService = serviceUsing(dedupStoreMock);
 			
 			String idempotencyKey1 = "991e8400e29b41d4a716446655442211";
 			String idempotencyKey2 = "550e8400e29b41d4a716446655440000";
@@ -296,26 +309,34 @@ public class NotificationServiceImplementationTest {
 			assertDoesNotThrow(() -> localService.send(request2));
 			
 			verify(dedupStoreMock, times(2)).markSeen(any(String.class));
-			verify(eventPublisher, times(2)).publishEvent(any(NotificationRequestedEvent.class));
+			verify(requests, times(2)).insert(any(), any(), any(), any());
 		}
 
 		@Test
-		@DisplayName("Test that a failure while publishing the event after marking the key as seen leaves the key reserved")
-		void eventPublishingFailure_AfterMarkingKeySeenLeavesKeyReserved() {
-			DeduplicationStore dedupStoreMock = mock(DeduplicationStore.class);
-			ApplicationEventPublisher failingPublisher = mock(ApplicationEventPublisher.class);
-			NotificationService localService = new NotificationServiceImplementation(clock, validator, failingPublisher, dedupStoreMock);
-			
+		@DisplayName("if the request cannot be saved, the key is never claimed, so the host can try the same key again")
+		void failingSave_leavesTheKeyFree() {
 			String idempotencyKey = "550e8400e29b41d4a716446655440000";
-			String userId = "f1234tryuolfhyrieohfjed90943e";
-			NotificationRequest request = createNotificationRequest(idempotencyKey, userId);
-			
-			doThrow(new NotificationException("Publisher failure")).when(failingPublisher).publishEvent(any(NotificationRequestedEvent.class));
+			NotificationRequest request = createNotificationRequest(idempotencyKey, "f1234tryuolfhyrieohfjed90943e");
+			when(requests.insert(any(), any(), any(), any())).thenThrow(new NotificationException("database is down")).thenReturn(true);
 
-			assertThrows(NotificationException.class, () -> localService.send(request));
+			assertThrows(NotificationException.class, () -> service.send(request));
+			assertFalse(deduplicationStore.isSeen(idempotencyKey), "a store outside the database could not release the key again");
 
-			verify(dedupStoreMock, times(1)).markSeen(idempotencyKey);
-			verify(failingPublisher, times(1)).publishEvent(any(NotificationRequestedEvent.class));
+			assertDoesNotThrow(() -> service.send(request));
+		}
+
+		@Test
+		@DisplayName("if the context cannot be encrypted, neither the database nor the key is touched")
+		void failingEncryption_touchesNothing() {
+			ContextEncryptor broken = mock(ContextEncryptor.class);
+			when(broken.encrypt(any())).thenThrow(new NotificationException("no key"));
+			NotificationService localService = new NotificationServiceImplementation(
+					clock, validator, broken, deduplicationStore, requests, transactionManager);
+
+			assertThrows(NotificationException.class, () -> localService.send(createNotificationRequest("key-1", "user-1")));
+
+			assertFalse(deduplicationStore.isSeen("key-1"));
+			verifyNoInteractions(requests, transactionManager);
 		}
 
 		@Test
@@ -391,8 +412,7 @@ public class NotificationServiceImplementationTest {
 			NotificationResponse response1 = service.send(createNotificationRequest(idempotencyKey, userId));
 			
 			DeduplicationStore freshDedupStore = new DefaultDeduplicationStore(clock);
-			ApplicationEventPublisher freshPublisher = mock(ApplicationEventPublisher.class);
-			NotificationService freshService = new NotificationServiceImplementation(clock, validator, freshPublisher, freshDedupStore);
+			NotificationService freshService = serviceUsing(freshDedupStore);
 			
 			NotificationResponse response2 = freshService.send(createNotificationRequest(idempotencyKey, userId));
 			

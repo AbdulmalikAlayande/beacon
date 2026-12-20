@@ -22,6 +22,8 @@ The same trigger can reach `send()` twice: a billing service fires the same webh
 
 ## Consequences
 
+- `send()` claims the key after it has saved the request, so a failed save never uses up a key (ADR 0010).
+- While a request waits to be expanded, its own unique key also rejects a duplicate, even if the store has forgotten the key.
 - Two simultaneous requests with the same key can never both pass in the JDBC and Redis stores. In the in-memory store they can when it is full, because it evicts a key to make room.
 - A duplicate raises no database error, so the host can catch `DuplicateNotificationException` and still commit its transaction. The exception is a host transaction at `REPEATABLE READ` or stricter: if another transaction claimed the key after the host's transaction took its snapshot, PostgreSQL reports a serialization failure, and the host must retry its transaction as it would for any other.
 - Only the JDBC store gives a correct retry after a host rollback. A host that chooses the in-memory or Redis store accepts that limitation.
@@ -43,7 +45,7 @@ The same trigger can reach `send()` twice: a billing service fires the same webh
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/dedup/JdbcDeduplicationStore.java`
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/dedup/RedisDeduplicationStore.java`
 - `beacon-core/src/main/resources/db/beacon/V2__create_deduplication_store.sql`
-- Tests: `DefaultDeduplicationStoreTest`, `JdbcDeduplicationStoreTest`, `RedisDeduplicationStoreTest` (each with a 20-thread same-key race); `JdbcDeduplicationStoreTest.duplicateInsideHostTransaction_hostCanCatchItAndStillCommit`; `NotificationIngestionTransactionalTest.rolledBackSend_releasesDedupClaim_retrySucceeds`.
+- Tests: `DefaultDeduplicationStoreTest`, `JdbcDeduplicationStoreTest`, `RedisDeduplicationStoreTest` (each with a 20-thread same-key race); `JdbcDeduplicationStoreTest.duplicateInsideHostTransaction_hostCanCatchItAndStillCommit`; `SendTransactionTest.hostFails_nothingIsSaved_andTheKeyIsFree`.
 - Not yet true:
   - The in-memory store enforces its retention only when full, and `isSeen` ignores expiry (register G-21).
   - `deduplication_store` gets its ID and `created_at` from the database (G-29).

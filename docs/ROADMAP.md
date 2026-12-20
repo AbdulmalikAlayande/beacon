@@ -42,26 +42,39 @@ Design decisions are in [`docs/adr/`](adr/README.md). Gap (G-xx) and open-questi
 
 ### Item 5. Ingestion
 
-- [x] `send()`: validate, claim the key, derive the notification ID, publish the event, return `CREATED`
-- [x] After-commit listener: resolve the user, resolve channels and priority, apply quiet hours, encrypt the context, write channel tasks and status rows
-- [x] `NotificationIngestionTransactionalTest` (19 tests), `QuietHoursPolicyTest` (14), `AesGcmContextEncryptorTest` (8)
+- [x] `send()`: validate, encrypt the context, save the request row, claim the key, return `CREATED`
+- [x] Channels, priority and quiet hours, worked out by the expand step
+- [x] `SendTransactionTest`, `RequestExpanderTest`, `QuietHoursPolicyTest` (14), `AesGcmContextEncryptorTest` (8)
 
-The after-commit design is superseded by item 6's request table ([ADR 0029](adr/0029-after-commit-listener-writes-queue-rows.md), [ADR 0010](adr/0010-send-writes-request-row-transactional-outbox.md)). It stays in the code until item 6 replaces it.
+The first version, an after-commit listener ([ADR 0029](adr/0029-after-commit-listener-writes-queue-rows.md)), was replaced in item 6.
 
-### Item 6. Request table and queue poller (in progress)
+### Item 6. Request table and queue poller
 
 Decisions: [ADR 0010](adr/0010-send-writes-request-row-transactional-outbox.md), [ADR 0017](adr/0017-delivery-task-is-the-queue-contract.md), [ADR 0018](adr/0018-claiming-the-database-queue.md).
 
 - [x] `DatabaseNotificationQueue.enqueue`
 - [x] Migration V3: `notification_request`, plus `priority_rank` and its index, `claim_id`, and `provider_message_id`
-- [ ] `send()` inserts the request row in the host's transaction; no event, no listener
-- [ ] The expand step: lock a request row with `SKIP LOCKED`, expand it into channel tasks and status rows, and delete it, all in one transaction
-- [ ] Claim tasks: `claim(batchSize)` with `SKIP LOCKED`, setting `PROCESSING` and a new `claim_id`
-- [ ] Stuck-row recovery: `recoverStuck(timeout)`, clearing `claim_id`
-- [ ] The queue poller: each tick recovers, expands, then claims, and never lets an exception escape
-- [ ] Rework the ingestion tests for the request table (most of `NotificationIngestionTransactionalTest`; rewrite `listenerWaitsForCommit_notForPublish` and `noTransaction_tasksAreQueuedImmediately`)
-- [ ] Fill in the stub tests in `DatabaseNotificationQueueTest` (24) and `OutboxPollerTest` (8)
+- [x] `send()` inserts the request row in the host's transaction; no event, no listener
+- [x] The expand step (`RequestExpander`): lock a request row with `SKIP LOCKED`, expand it into channel tasks and status rows, and delete it, all in one transaction
+- [x] Claim tasks: `claim(batchSize)` with `SKIP LOCKED`, setting `PROCESSING` and a new `claim_id`
+- [x] Stuck-row recovery: `recoverStuck(timeout)`, clearing `claim_id`
+- [x] The queue poller (`QueuePoller`; no bean starts it until there is a worker): each round recovers, expands, then claims, and never lets an exception escape
+- [x] Rework the ingestion tests for the request table (now `SendTransactionTest` and `RequestExpanderTest`)
+- [x] Fill in the stub tests in `DatabaseNotificationQueueTest` (24)
+- [x] Fill in the stub tests for the poller (8, now `QueuePollerTest`)
 - Decided 2026-12-20: register D-141 to D-148 and D-154
+
+### Repairs before item 7
+
+An audit against the original specification found places where the work had left the plan (register, section 16).
+
+- [x] One channel cannot stop another: threads and claims for each channel (D-159)
+- [ ] Any queue can be used: the brokers are options again, `DeliveryHandler` is public, and due tasks are sent to the broker (D-160)
+  - The result of a delivery must be recorded under the claim it was made with (review of #41)
+- [ ] The worker lock, for tasks that arrive through a broker (D-161)
+- [ ] `beacon.*` properties and replaceable parts for everything built so far, and the encryptor interface in `beacon-api` (D-163)
+- [ ] The status history shows `PROCESSING` and goes through the status tracker; logs may hold the user ID
+- [ ] Sending on another channel when every provider for one fails, in the first version
 
 ### Item 7. Providers
 
@@ -76,7 +89,7 @@ Decision: [ADR 0019](adr/0019-providers-classification-rate-limits-circuit-break
 
 Decisions: [ADR 0016](adr/0016-simple-template-engine-render-at-worker.md), [ADR 0019](adr/0019-providers-classification-rate-limits-circuit-breakers.md), [ADR 0020](adr/0020-delivery-suppression-outcomes-no-personal-data.md).
 
-- [ ] The delivery handler, called by the queue poller; refreshes its claim just before each send (register D-147)
+- [ ] The delivery handler, called by the queue poller. One whole delivery must finish well within the stuck timeout (register D-147)
 - [ ] Decrypt the context, look up the user again, render the template
 - [ ] Check quiet hours again before sending a LOW task (register D-157)
 - [ ] Suppression check before sending (`SuppressionList` implementation)
@@ -91,7 +104,7 @@ Decisions: [ADR 0016](adr/0016-simple-template-engine-render-at-worker.md), [ADR
 Decision: [ADR 0020](adr/0020-delivery-suppression-outcomes-no-personal-data.md).
 
 - [ ] Temporary failure: `retry_count + 1`, exponential backoff on `available_at`, back to `QUEUED`
-- [ ] Permanent failure or retry limit: dead letter (`FAILED`) with a reason free of personal data
+- [ ] Permanent failure or retry limit (recoveries of stuck tasks count towards it, but nothing stops them yet): dead letter (`FAILED`) with a reason free of personal data
 - [ ] `enqueueDead`
 - Decided 2026-12-20: 5 attempts, 30 seconds doubling to 1 hour (register D-144)
 
@@ -125,8 +138,8 @@ Every gap from the decision register, as work items; a ticked box is fixed. Each
 - [x] G-13 `AdvancedTemplateEngine` is an empty stub
 - [ ] G-15 `deduplication_store` has no cleanup
 - [x] G-16 Stale `//todo` in the listener
-- [ ] G-17 A listener failure after commit loses the notification (closed by item 6)
-- [ ] G-18 No beans for the service, listener, dedup stores, encryptor, registry or template engine (item 10)
+- [x] G-17 A listener failure after commit lost the notification (closed by item 6)
+- [ ] G-18 No beans for the service, expand step, poller, dedup stores, encryptor, registry or template engine (item 10)
 - [x] G-19 `beacon-api` and the starter use the wrong groupId
 - [ ] G-20 `DeliveryTaskEntity` does not implement `Persistable`, so every insert runs a select first
 - [ ] G-21 The in-memory dedup store enforces retention only when full

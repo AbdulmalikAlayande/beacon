@@ -5,7 +5,7 @@
 
 ## 1. Strategy
 
-Beacon's guarantees (no notification after a rollback, no duplicate requests and, once item 6 closes G-17, no missed sends) depend on transactions, concurrency and real database behaviour. Those are exactly what mocks and in-memory databases get wrong, so Beacon is tested against the real thing.
+Beacon's guarantees (no notification after a rollback, no duplicate requests, no missed sends) depend on transactions, concurrency and real database behaviour. Those are exactly what mocks and in-memory databases get wrong, so Beacon is tested against the real thing.
 
 - **Strict TDD.** Every behaviour starts with a failing test: red, then green, then refactor. A test that would pass without the code it tests is not a test.
 - **Real infrastructure.** Integration tests run against PostgreSQL and Redis in Docker containers started by Testcontainers. H2 is never used, because it does not behave like PostgreSQL for `FOR UPDATE SKIP LOCKED`.
@@ -18,7 +18,7 @@ The decision behind both is [ADR 0023](adr/0023-strict-tdd-and-real-infrastructu
 |---|---|
 | JUnit Jupiter | Every test (`@Nested`, `@DisplayName`, `assertThrows`, `assertAll`) |
 | AssertJ | Fluent assertions, and Spring context assertions in `BeaconCoreConfigTest` |
-| Mockito | Collaborators in unit tests (`NotificationServiceImplementationTest`, the resolver in `NotificationIngestionTransactionalTest`) |
+| Mockito | Collaborators in unit tests (`NotificationServiceImplementationTest`, the resolver in `RequestExpanderTest`) |
 | Awaitility | Waiting for asynchronous results without `Thread.sleep` |
 | Testcontainers | PostgreSQL 18 and Redis 7 |
 | WireMock | **Planned** for provider tests (item 7) |
@@ -88,7 +88,7 @@ See `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/dedup/Re
 ## 5. Test layout
 
 - **All of Beacon's own tests live in `beacon-core/src/test`.** `beacon-test` is a separate module for host applications' tests; Beacon's tests never go there.
-- Tests mirror the production packages: `config/`, `crypto/`, `dedup/`, `entity/`, `listener/`, `queue/`, `repository/`, `resilience/`, `service/`, `template/`.
+- Tests mirror the production packages: `config/`, `crypto/`, `dedup/`, `entity/`, `expansion/`, `poller/`, `queue/`, `repository/`, `resilience/`, `schedule/`, `service/`, `template/`.
 - The Spring test slices find `BeaconCoreApplication` as their configuration root.
 
 **Which kind of test to write:**
@@ -99,7 +99,7 @@ See `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/dedup/Re
 | Unit test with Mockito | A class whose collaborators you want to control | `NotificationServiceImplementationTest` |
 | `ApplicationContextRunner` | Bean definitions and their conditions | `BeaconCoreConfigTest` |
 | `@JdbcTest` | Code that uses `JdbcTemplate` | `JdbcDeduplicationStoreTest` |
-| `@DataJpaTest` | Entities, repositories, and anything that needs transactions | `TransactionalOutboxRepositoryTest`, `DatabaseNotificationQueueTest`, `NotificationIngestionTransactionalTest` |
+| `@DataJpaTest` | Entities, repositories, and anything that needs transactions | `TransactionalOutboxRepositoryTest`, `DatabaseNotificationQueueTest`, `SendTransactionTest` |
 | `@DataRedisTest` | Code that uses Redis | `RedisDeduplicationStoreTest` |
 
 **The fixed clock.** `config/BeaconCoreTestConfig` provides a `Clock` bean fixed at `2026-05-31T03:00:00Z`, zone `Africa/Lagos`. Import it in any test that needs the time ([ADR 0006](adr/0006-time-from-injected-clock.md)). Some unit tests build their own fixed clock (`2026-07-25T15:00:00Z`, UTC).
@@ -111,11 +111,11 @@ Every component must cover each category that applies to it. Coverage today:
 | Category | How to write it | Covered today by |
 |---|---|---|
 | Concurrency | Start N threads with ready, start and done latches (`CountDownLatch`), so they really run at the same moment; assert exact counts | The same-key 20-thread races in `DefaultDeduplicationStoreTest`, `JdbcDeduplicationStoreTest`, `RedisDeduplicationStoreTest` and `NotificationServiceImplementationTest`; distinct-key races in the JDBC and Redis tests |
-| Transactional rollback | Run the code inside a `TransactionTemplate` that throws or is marked rollback-only; assert nothing was written | `NotificationIngestionTransactionalTest` |
-| Crash and restart durability | Write work, stop the component, start a new one, and assert the work is still done | Nothing yet (needs the queue poller, item 6) |
+| Transactional rollback | Run the code inside a `TransactionTemplate` that throws or is marked rollback-only; assert nothing was written | `SendTransactionTest` |
+| Crash and restart durability | Write work, stop the component, start a new one, and assert the work is still done | `QueuePollerIntegrationTest` (a task whose server died) |
 | Idempotency under a race | The concurrency pattern, with the same key | The same-key races listed above |
 | Provider failure paths | Simulate 429, 503, 400 and timeouts; assert a 429 never trips the circuit breaker | Nothing yet (needs providers, item 7) |
-| Time | Use the fixed Clock; test the exact boundary instants | `QuietHoursPolicyTest`, `NotificationIngestionTransactionalTest`, `NotificationServiceImplementationTest` |
+| Time | Use the fixed Clock; test the exact boundary instants | `QuietHoursPolicyTest`, `RequestExpanderTest`, `NotificationServiceImplementationTest` |
 | Personal data masking | Trigger a failure with known personal data; assert it appears in no stored reason and no captured log line | Nothing yet (needs the worker, item 8) |
 
 ## 7. Rules learned the hard way

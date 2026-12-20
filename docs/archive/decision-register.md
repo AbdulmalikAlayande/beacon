@@ -79,7 +79,7 @@
 
 ### D-014 Requests and DTOs are records with defensive copies
 - **Status:** Accepted, in code. Collections are copied in the canonical constructor (`List.copyOf`, `Map.copyOf`).
-- **Why:** Records are only shallowly immutable. Without copies, a host that changes its list or map after calling `send()` would change what Beacon queues. The copied collections are also safe to hand from the host's thread to the listener.
+- **Why:** Records are only shallowly immutable. Without copies, a host that changes its list or map after calling `send()` would change what Beacon queues.
 
 ### D-015 Webhook security configuration lives in the starter
 - **Status:** Planned.
@@ -90,7 +90,7 @@
 - **Decision:** Implementation classes stay plain (no stereotype annotations). They become beans through `@Bean` methods in configuration classes, guarded by `@ConditionalOnMissingBean` and, where several implementations exist, `@ConditionalOnProperty` (for example `beacon.queue.type`). Their final home is the starter's auto-configuration.
 - **Why:** Component scanning only covers the host's own packages, so `@Component` classes in `io.github.abdulmalikalayande.beacon` would silently never load. `@Component` also cannot be switched off, so several `NotificationQueue` implementations would collide.
 - **Related rule:** Beans that need the database go in their own configuration class, never in one that database-free tests load (see D-124).
-- **Current state:** only the `Clock` bean and the `DatabaseNotificationQueue` bean are registered. Nothing in `src/main` registers the service, the listener, a dedup store, the encryptor, the registry or a template engine, so Beacon cannot yet run inside a host (G-18).
+- **Current state:** only the `Clock` bean and the `DatabaseNotificationQueue` bean are registered. Nothing in `src/main` registers the service, the expand step, the poller, a dedup store, the encryptor, the registry or a template engine, so Beacon cannot yet run inside a host (G-18).
 
 ### D-017 Coordinates
 - **Status:** Accepted, in code (2026-12-20).
@@ -151,8 +151,8 @@
 - **Rejected:** `UNIQUE (idempotency_key)`, which crashes the moment a user has two channels enabled.
 
 ### D-034 Partial index for polling
-- **Status:** Accepted, in code. Since V3: `idx_notification_queue_claim ON notification_queue (priority_rank, available_at) WHERE status = 'QUEUED'`.
-- **Why `priority_rank` comes first:** claiming goes by priority (D-146).
+- **Status:** Accepted, in code. Since V4: `idx_notification_queue_claim_by_channel ON notification_queue (channel, priority_rank, available_at) WHERE status = 'QUEUED'`.
+- **Why these columns:** tasks are claimed for each channel separately (D-159), by priority and then age (D-146). With 100,000 emails waiting, looking for a push task took 72 ms without the channel in the index and 0.3 ms with it.
 
 ### D-035 Enums are stored as strings
 - **Status:** Accepted, in code. Every `@Enumerated` uses `EnumType.STRING`, never `ORDINAL`.
@@ -168,7 +168,7 @@
 
 ### D-038 IDs are UUIDs created in code
 - **Status:** Accepted, in code for the queue; the status table still lets Hibernate generate its row ID.
-- **Decision:** The task ID is created with `UUID.randomUUID()` when the `DeliveryTask` is built (in the listener). `DeliveryTaskEntity` stores it with a plain `@Id`, no `@GeneratedValue`. IDs are `UUID` everywhere (DTO, entities, event, columns).
+- **Decision:** The task ID is created with `UUID.randomUUID()` when the `DeliveryTask` is built (in the expand step). `DeliveryTaskEntity` stores it with a plain `@Id`, no `@GeneratedValue`. IDs are `UUID` everywhere (DTO, entities, columns).
 - **Why:** A task needs its identity before it enters any queue, including brokers that have no database to generate one.
 - **Correction (2026-11-02):** An earlier version of this entry also claimed that assigning the ID in code avoids an extra select before every insert. That claim is dropped: `DeliveryTaskEntity` does not implement `Persistable`, so Spring Data's `save()` still calls `merge()` and runs a select first (G-20).
 - **Rejected:** `String` IDs (they mismatched the `UUID` columns and broke `ddl-auto=validate`); database-generated task IDs.
@@ -184,19 +184,19 @@
 ## 5. Ingestion (item 5)
 
 ### D-050 `send()` publishes an event; the real write happens after the host commits
-- **Status:** Superseded by D-065 (decided 2026-11-02). **Still what the code does** until D-065 is built.
+- **Status:** Superseded by D-065 (decided 2026-11-02). Removed from the code on 2026-12-20.
 - **Decision:** `send()` publishes `NotificationRequestedEvent`. `NotificationRequestedEventListener` handles it with `@TransactionalEventListener(phase = AFTER_COMMIT)` and `@Transactional(propagation = REQUIRES_NEW)`.
 - **Why:** If the host's transaction rolls back (a payment fails), no notification may exist for it. Writing directly in `send()` would leave a receipt for a payment that never happened.
 - **Why `REQUIRES_NEW`:** In the after-commit phase the host's finished transaction is still attached to the thread. A plain `@Transactional` would join it and its writes would never be saved.
-- **Limit of the guarantee:** Because the queue rows are written after the host commits, a failure in the listener loses the notification while its idempotency key stays claimed (G-17). Until D-065 is built, the documents state that "no missed sends" starts once the queue rows are committed.
+- **Limit of the guarantee:** Because the queue rows are written after the host commits, a failure in the listener loses the notification while its idempotency key stays claimed (G-17). Until D-065 was built, the documents stated that "no missed sends" starts once the queue rows are committed.
 - **Why it was superseded:** It cannot close G-17. See D-065.
 
 ### D-051 `send()` also works outside a transaction
-- **Status:** Superseded by D-065 (decided 2026-11-02). **Still what the code does** (`fallbackExecution = true`) until D-065 is built. Under D-065, a `send()` outside a transaction simply commits its request row on its own.
+- **Status:** Superseded by D-065 (decided 2026-11-02). Removed from the code on 2026-12-20. Under D-065, a `send()` outside a transaction simply commits its request row on its own.
 - **Why:** Without it, `@TransactionalEventListener` silently drops the event when no transaction is active, and the host gets a success response for a notification that never exists. The `NotificationService` Javadoc promises immediate dispatch in this case.
 
 ### D-052 The event is a plain record with its own fields
-- **Status:** Superseded by D-065 (decided 2026-11-02): there is no event under D-065. **Still in the code** (`core/event/NotificationRequestedEvent`) until D-065 is built.
+- **Status:** Superseded by D-065 (decided 2026-11-02): there is no event under D-065. Removed from the code on 2026-12-20.
 - **Decision:** A `record` in `beacon-core`, not extending `ApplicationEvent`, carrying its own copy of the fields (notificationId, idempotencyKey, userId, scheduledAt, type, priority, preferredChannels, context), built with `NotificationRequestedEvent.from(notificationId, request)`.
 - **Why:** Modern Spring publishes any object. The event is internal, so it stays out of `beacon-api`. Its own fields let the internal contract change without touching the public request.
 - **Rejected:** Extending `ApplicationEvent`; an empty `BeaconEvent` base class (records cannot extend classes, and the base held nothing); wrapping the raw `NotificationRequest`; the name `NotificationAcceptedEvent` (considered, not adopted).
@@ -205,7 +205,7 @@
 - **Status:** Accepted, in code.
 - **Decision:** Validate, then claim the idempotency key (`markSeen`), then derive the notification ID, then publish the event, then return `NotificationResponse` with status `CREATED`.
 - **Why:** No work happens for an invalid or duplicate request. The response is an acknowledgement ("accepted"), not "queued", because the rows are only written after commit.
-- **Amended by D-065 (2026-11-02, not built yet):** the "publish the event" step becomes "insert one request row in the host's transaction". Validation and the key claim come first, unchanged. The response stays an acknowledgement, because channel tasks are only created when the request is expanded.
+- **Amended by D-065 (in code since 2026-12-20):** the "publish the event" step becomes "insert one request row in the host's transaction". Validation comes first; the key is claimed right after the insert. The response stays an acknowledgement, because channel tasks are only created when the request is expanded.
 
 ### D-054 The notification ID is derived from the idempotency key
 - **Status:** Accepted, in code (`uuidFrom(idempotencyKey)`: SHA-256 of the key, shaped into a version-4-style UUID).
@@ -224,27 +224,27 @@
 - **Intended (D-153):** explicit channels are not limited to the type's supported channels, so an OTP can go out by EMAIL if the host asks for it (G-28).
 
 ### D-057 An unknown user is skipped quietly
-- **Status:** Accepted, in code. If `UserPreferenceResolver.resolve()` returns `null`, the listener logs a warning and queues nothing.
+- **Status:** Accepted, in code. If `UserPreferenceResolver.resolve()` returns `null`, nothing is queued and the request row is kept as failed (D-143).
 - **Under D-065:** decided in D-143.
 
-### D-058 The listener writes the status record, not the queue
+### D-058 The expand step writes the status record, not the queue
 - **Status:** Accepted, in code.
-- **Decision:** For each task, the listener calls `notificationQueue.enqueue(task)` and then saves a `QUEUED` row to `notification_status`.
+- **Decision:** For each task, the expand step calls `notificationQueue.enqueue(task)` and then saves a `QUEUED` row to `notification_status`.
 - **Why:** The status table is the audit trail, not part of the queue. If a Kafka queue replaced the database queue, a status write inside `enqueue` would vanish with it.
-- **Under D-065:** the expand step, not the listener, enqueues each task and writes its status row. The rule itself (the status write is not part of `enqueue`) is unchanged.
+- **Note:** until D-065 was built, the after-commit listener did this.
 
 ### D-059 A missing priority comes from the type registry
-- **Status:** Accepted, in code (`NotificationRequestedEventListener.resolvePriority`, tested by `missingPriority_isResolvedFromTypeRegistry`). Confirmed 2026-11-02.
-- **Decision:** `priority = request.priority() ?? registry.getPriority(type)`, resolved in the listener.
+- **Status:** Accepted, in code (`RequestExpander.taskFor`, tested by `missingChannelsAndPriority_comeFromTheType`). Confirmed 2026-11-02.
+- **Decision:** `priority = request.priority() ?? registry.getPriority(type)`, resolved in the expand step.
 - **Why:** The `priority` column is `NOT NULL`. Before this fix, a request without priority failed after the host had committed, and the notification was lost.
 
 ### D-060 When a task becomes available
-- **Status:** Accepted, in code (listener `createDeliveryTask`).
+- **Status:** Accepted, in code (`RequestExpander.taskFor`).
 - **Decision:** Start from `scheduledAt` if the host gave one, otherwise the Clock's now. Then apply quiet hours (D-061). The result is the task's `availableAt`.
 - **Under D-065:** "the Clock's now" becomes the request row's `requestedAt` (the Clock's time inside `send()`), never the time of expansion.
 
 ### D-061 Quiet hours
-- **Status:** Accepted, in code (`core/listener/QuietHoursPolicy`, tested by `QuietHoursPolicyTest` and `NotificationIngestionTransactionalTest`). The listener creates the policy itself with `new` rather than receiving it as a dependency.
+- **Status:** Accepted, in code (`core/schedule/QuietHoursPolicy`, tested by `QuietHoursPolicyTest` and `RequestExpanderTest`). The expand step creates the policy itself with `new` rather than receiving it as a dependency.
 - **Decision:** Implemented as a separate `QuietHoursPolicy` class. Only LOW priority is held. The window is read in the user's timezone, includes its start and excludes its end, and may wrap past midnight. A window whose start equals its end means no quiet hours. A missing or unknown timezone is treated as UTC rather than failing the send. A task inside the window becomes available when the window ends.
 
 ### D-062 What each priority means
@@ -270,22 +270,22 @@
 - **Why:** SMS is left out of promotional types to avoid telecom costs; email is the paper trail for financial records.
 
 ### D-064 The template context is encrypted while queued
-- **Status:** Accepted, in code for encryption (`core/crypto/ContextEncryptor`, `core/crypto/AesGcmContextEncryptor`, called by the listener). Decryption by the worker is planned with the worker. No bean or property supplies the key yet.
-- **Decision:** A `ContextEncryptor` interface with an `AesGcmContextEncryptor`: AES-256-GCM, a fresh random 12-byte IV per call, output `Base64(IV + ciphertext)`, context serialised as JSON. Encrypted once per event in the listener; decrypted by the worker just before rendering. A null context encrypts to null.
+- **Status:** Accepted, in code for encryption (`core/crypto/ContextEncryptor`, `core/crypto/AesGcmContextEncryptor`, called by `send()`). Decryption by the worker is planned with the worker. No bean or property supplies the key yet.
+- **Decision:** A `ContextEncryptor` interface with an `AesGcmContextEncryptor`: AES-256-GCM, a fresh random 12-byte IV per call, output `Base64(IV + ciphertext)`, context serialised as JSON. Encrypted once per notification in `send()`; decrypted by the worker just before rendering. A null context encrypts to null.
 - **Why:** Contexts carry OTPs and personal data; they must never sit in plain text in the queue or a broker. GCM also detects tampering.
 - **Decided, not yet in code:** how the host supplies and rotates the key (D-149).
 - **Known issues:** Jackson exceptions are not converted to `NotificationException`, and no additional authenticated data ties a ciphertext to its row (G-32).
 - **Under D-065:** the context is encrypted in `send()` and stored encrypted in the request row; the expand step copies the ciphertext into each channel task.
 
 ### D-065 `send()` writes a request row in the host's transaction (transactional outbox)
-- **Status:** Accepted, not yet in code. Decided 2026-11-02 (was O-13). Supersedes D-050, D-051 and D-052; amends D-053, D-058, D-060 and D-064. Built as part of item 6.
+- **Status:** Accepted, in code (2026-12-20). Decided 2026-11-02 (was O-13). Supersedes D-050, D-051 and D-052; amends D-053, D-058, D-060 and D-064. Built as part of item 6.
 - **Decision:**
-  - `send()` validates, claims the idempotency key (unchanged), then inserts one request row in the host's transaction and returns. There is no event and no after-commit listener. The exact order is: validate, claim the key, derive the notification ID, insert the request row, return. The request row commits if and only if the host's work commits.
+  - `send()` validates, inserts one request row in the host's transaction, claims the idempotency key and returns. There is no event and no after-commit listener. The exact order is: validate, encrypt, insert the request row, claim the key, return (changed 2026-12-20, see D-158). The request row commits if and only if the host's work commits.
   - The request row stores: notification ID, idempotency key, user ID, type, priority as sent (may be null), preferred channels, encrypted context, `scheduledAt`, and `requestedAt` (the Clock's time inside `send()`).
   - Quiet hours and `availableAt` are measured from `scheduledAt` if given, otherwise from `requestedAt`, never from the time of expansion.
   - The request table is `notification_request` (migration V3).
   - The key claim and the request row are written in one transaction. Without a host transaction, `send()` opens its own for both. Inside one, a duplicate must not mark it rollback-only.
-  - The queue poller gets an expand step. Each request is locked with `FOR UPDATE SKIP LOCKED`, expanded and deleted in one transaction, so the lock covers the whole expansion (clarified 2026-12-20; an earlier wording had two transactions, which would have released the lock too early). The expansion does what the listener does today: resolve the user, resolve channels and priority, apply quiet hours, and fan out into channel tasks and status rows. A failure in that step is retried, not lost.
+  - The queue poller gets an expand step. Each request is locked with `FOR UPDATE SKIP LOCKED`, expanded and deleted in one transaction, so the lock covers the whole expansion (clarified 2026-12-20; an earlier wording had two transactions, which would have released the lock too early). The expansion does the work: resolve the user, resolve channels and priority, apply quiet hours, and fan out into channel tasks and status rows. A failure in that step is retried, not lost.
   - Each poller tick runs, in this order: recover stuck rows, expand request rows, then claim tasks. Each step is its own short transaction. Reason: a request expanded in a tick can be claimed in the same tick, so an OTP is not delayed by an extra poll interval. A busy tick spends time expanding before it delivers anything; that is acceptable at Beacon's scale, and the batch size (D-147) limits it.
 - **Why:** "No missed sends" is the promise Beacon exists to keep. Writing the request in the host's transaction means nothing can be lost between the host's commit and Beacon's write (G-17). Beacon does very little in the host's transaction: the key claim and one insert. A duplicate raises no error (D-140) and over-long values are rejected first, but a real database failure there still fails the host's transaction. A failing user lookup is retried instead of losing the notification. Changing the design now, while item 6 is still being designed, costs far less than after the worker and providers are built on the current design.
 - **Consequence:** Beacon's tables must share the host's database and transaction. This resolves O-16: no separate datasource.
@@ -294,7 +294,7 @@
   - **Keeping the after-commit listener (option A).** A listener failure after the host commits loses the notification while its key stays claimed (G-17).
   - **Running the listener before commit, inside the host's transaction (option B1).** Any failure in Beacon at that point, including a failure in the host's own `UserPreferenceResolver`, would roll back the host's business transaction because of a notification.
 - **Decided later (2026-12-20):** retrying a failing expansion (D-142), unknown users (D-143), and what happens to a request row (D-145).
-- **Effect on tests:** most of `NotificationIngestionTransactionalTest` checks queue and status rows straight after commit; under D-065 those rows exist only after expansion, so those tests must run the expand step first or check the request table. `listenerWaitsForCommit_notForPublish` and `noTransaction_tasksAreQueuedImmediately` are tied to the listener and will be rewritten. This rework is part of item 6.
+- **Effect on tests:** the 19 ingestion tests were replaced by `SendTransactionTest` (what `send()` saves) and `RequestExpanderTest` (what the tasks contain).
 
 ---
 
@@ -348,7 +348,7 @@
 
 ### D-090 `DeliveryTask` and `DeliveryTaskEntity` are separate, converted in one place
 - **Status:** Accepted, in code.
-- **Decision:** `DeliveryTask` (record in `beacon-api/dto`) is what the library passes around and what every queue implementation accepts. `DeliveryTaskEntity` (`beacon-core/entity`) is a row of `notification_queue`. Only `DatabaseNotificationQueue` converts between them. The listener builds `DeliveryTask`s and never touches the entity or its repository. Under D-065, the expand step takes the listener's place and follows the same rule.
+- **Decision:** `DeliveryTask` (record in `beacon-api/dto`) is what the library passes around and what every queue implementation accepts. `DeliveryTaskEntity` (`beacon-core/entity`) is a row of `notification_queue`. Only `DatabaseNotificationQueue` converts between them. The expand step builds `DeliveryTask`s and never touches the entity or its repository.
 - **Why:** A Kafka message has no table row, so the shared contract cannot be a JPA entity.
 
 ### D-091 What `DeliveryTask` carries
@@ -359,30 +359,30 @@
 
 ### D-092 `enqueue` returns nothing and throws on failure
 - **Status:** Accepted, in code.
-- **Why:** The caller already has the task and its ID. A thrown exception rolls back the listener's transaction; a boolean return could be ignored.
+- **Why:** The caller already has the task and its ID. A thrown exception rolls back the expansion's transaction; a boolean return could be ignored.
 
 ### D-093 Claiming belongs to the database queue, not the port
-- **Status:** Accepted, not yet in code.
+- **Status:** Accepted, in code (2026-12-20).
 - **Decision:** `claim(batchSize)` and `recoverStuck(timeout)` are methods of `DatabaseNotificationQueue`, not of `NotificationQueue`. What every queue shares on the way out is a small handler interface ("here is a task to deliver"), which the poller calls and the worker implements.
 - **Why:** Claiming is a database idea. Brokers push messages to consumers; they do not let you claim them.
 
 ### D-094 A claim is a short transaction
-- **Status:** Accepted, not yet in code.
+- **Status:** Accepted, in code (2026-12-20).
 - **Decision:** In one short transaction: select up to N ready rows (`status = 'QUEUED' AND available_at <= :now`) with `FOR UPDATE SKIP LOCKED`, set them to `PROCESSING` with `updated_at` from the Clock, commit, then hand them to the handler. `:now` comes from the Clock, never the database's `now()`.
 - **Why:** `SKIP LOCKED` lets several servers poll at once without waiting for each other or claiming the same row. Marking rows `PROCESSING` keeps them claimed after the lock is released, so no transaction stays open during a slow provider call.
 - **Rejected:** Holding the row lock until delivery finishes.
 
 ### D-095 Stuck tasks are recovered
-- **Status:** Accepted, not yet in code.
+- **Status:** Accepted, in code (2026-12-20).
 - **Decision:** Rows that have been `PROCESSING` for longer than a timeout (judged by `updated_at` and the Clock) go back to `QUEUED` with `retry_count + 1`.
 - **Why:** A server that dies after claiming would otherwise leave its tasks stuck forever. Counting the recovery lets the retry limit (item 9) stop a message that crashes the server every time.
 
 ### D-096 The poller never dies
-- **Status:** Accepted, not yet in code.
-- **Decision:** `OutboxPoller.tick()` recovers stuck rows, claims a batch and hands each task to the handler. One task failing does not stop the others, and no exception escapes `tick()`. The poller can be stopped, and stops claiming once stopped.
+- **Status:** Accepted, in code as `QueuePoller` (2026-12-20).
+- **Decision:** Each round of `QueuePoller` recovers stuck rows, expands requests, claims tasks and hands each task to the handler. One task failing does not stop the others, and no exception escapes a round. The poller can be stopped, and stops claiming once stopped.
 - **Tick order (2026-11-02, with D-065):** recover stuck rows, expand request rows, then claim tasks, each step in its own short transaction, so a request expanded in a tick can be claimed in the same tick. The handler interface stays unnamed until it is built; documents call it "the delivery handler".
 - **Why:** In Java, an exception that escapes a scheduled task cancels that schedule silently and permanently.
-- **Naming (2026-11-02):** Documents call this component the "queue poller" in prose. The class name is decided when it is built; `OutboxPoller` is only the name used by the test scaffold. The "outbox" wording in V1's comment and in test class names contradicts D-032's naming (G-34).
+- **Naming (2026-11-02):** Documents call this component the "queue poller" in prose. The class is `QueuePoller` (2026-12-20). The "outbox" wording in V1's comment and in test class names contradicts D-032's naming (G-34).
 
 ### D-097 Where the queue bean is registered
 - **Status:** Accepted, in code (G-02 fixed on 2026-11-02).
@@ -536,7 +536,7 @@
 | Thymeleaf; a lexer, parser and syntax-tree template engine | D-080 | Too heavy for a library, more than needed |
 | Redis `SETNX` per-notification lock as the worker's main guard | D-073 (open) | `SKIP LOCKED` and `PROCESSING` already guarantee one worker |
 | `NotificationWebhookSecurityConfigurer` in `beacon-api` | D-015 | Spring Security dependency |
-| `send()` publishes an event; an after-commit listener writes the queue rows (D-050, D-051, D-052) | D-065 | A listener failure after commit loses the notification (G-17). Still in the code until D-065 is built |
+| `send()` publishes an event; an after-commit listener writes the queue rows (D-050, D-051, D-052) | D-065 | A listener failure after commit loses the notification (G-17). Removed from the code on 2026-12-20 |
 
 ---
 
@@ -565,8 +565,8 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 
 ### 13.2 Gaps added on 2026-11-02: production code and schema
 
-- **G-17** A notification can be lost at ingestion while its key stays claimed. `send()` claims the idempotency key before the listener runs. If the after-commit listener throws (for example, the database is unavailable), nothing is queued and a retry with the same key is rejected as a duplicate; with the JDBC store the claim has already committed with the host's transaction. Without a transaction the listener runs inline, so its exception reaches the caller and the key stays claimed. See D-050. Closed when D-065 is built (item 6).
-- **G-18** Nothing in `src/main` registers the service, the listener, a dedup store, the encryptor, the type registry or a template engine as beans. Beacon cannot yet run inside a host application. See D-016.
+- **G-17** A notification can be lost at ingestion while its key stays claimed. `send()` claims the idempotency key before the listener runs. If the after-commit listener throws (for example, the database is unavailable), nothing is queued and a retry with the same key is rejected as a duplicate; with the JDBC store the claim has already committed with the host's transaction. Without a transaction the listener runs inline, so its exception reaches the caller and the key stays claimed. See D-050. Closed when D-065 is built (item 6). **Fixed** (2026-12-20): D-065 is built.
+- **G-18** Nothing in `src/main` registers the service, the expand step, the poller, a dedup store, the encryptor, the type registry or a template engine as beans. Beacon cannot yet run inside a host application. See D-016.
 - **G-19** `beacon-api` and `beacon-spring-boot-starter` use groupId `io.github.abdulmalikalayande.beacon`; the decision is `io.github.abdulmalikalayande` for every module. Breaks D-017. **Fixed** (2026-12-20).
 - **G-20** `DeliveryTaskEntity` does not implement `Persistable` and has no `@Version`, so `deliveryTaskRepository.save()` in `DatabaseNotificationQueue.enqueue` calls `merge()` and runs a select before every insert. See D-038.
 - **G-21** `DefaultDeduplicationStore` enforces its one-hour retention only when the map is full (line 62), and `isSeen` ignores expiry (line 111). Below capacity, a key older than one hour is still rejected. The size check and eviction are not atomic (the code's own comments say so). See D-071.
@@ -582,7 +582,7 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 - **G-31** No CHECK constraints on the enum columns (`status`, `channel`, `type`, `priority`, `provider`) in either table.
 - **G-32** `AesGcmContextEncryptor` does not convert Jackson exceptions from `writeValueAsBytes` and `readValue` to `NotificationException`, and binds no additional authenticated data, so a ciphertext copied to another row still decrypts. See D-064.
 - **G-33** The `NotificationType.PAYMENT_RECEIPT` Javadoc says "High priority"; the registry maps it to MEDIUM (D-063). **Fixed** (2026-12-20).
-- **G-34** The V1 migration comment calls `notification_queue` a "Transactional Outbox" that is "deleted when terminal", and test classes are named `OutboxPollerTest` and `TransactionalOutboxRepositoryTest`. D-032 chose "queue" over "outbox", and no code deletes rows yet.
+- **G-34** The V1 migration comment calls `notification_queue` a "Transactional Outbox" that is "deleted when terminal", and the test class `TransactionalOutboxRepositoryTest` is named after it (`OutboxPollerTest` became `QueuePollerTest` on 2026-12-20). D-032 chose "queue" over "outbox", and no code deletes rows yet.
 - **G-35** `DatabaseNotificationQueue.enqueue` and `NotificationStatusEntity.fromTask` always write `QUEUED`, even when `availableAt` is in the future. `DELAYED` is never written, and `CREATED` appears only in the response. See O-14. **Resolved** (2026-12-20): intended, see D-156.
 
 ### 13.3 Gaps added on 2026-11-02: build and packaging
@@ -658,38 +658,46 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 - **Why:** PostgreSQL aborts the whole transaction on any error, so catching the exception did not let the host commit.
 
 ### D-141 A key reused after its dedup claim has gone is a duplicate, not a failure
+- **Status:** Accepted, in code (`RequestExpander`, 2026-12-20); nothing calls it until the poller exists.
 - **Decision:** If the expand step finds that `notification_status` already holds the key, **on any channel**, that request ends as rejected and is never retried. Idempotency keys must never be reused.
 - **Why:** The dedup claim can expire, but the status history is permanent. Without this rule such a request row would fail and retry forever. Checking the key and the channel together is not enough: if the user has since switched from EMAIL to SMS, the same request would go out again by SMS (corrected in the review of #28).
 - **Known limit:** `send()` still returns `CREATED` for such a request, although nothing is sent. This must be documented for hosts.
 
 ### D-142 A failing expansion is retried, then kept as failed
-- **Decision:** Same limit and backoff as delivery (D-144). When they run out, the request row stays, marked failed with a reason that contains no personal data.
+- **Status:** Accepted, in code (`RequestExpander`, 2026-12-20); nothing calls it until the poller exists.
+- **Decision:** Same limit and backoff as delivery (D-144). When they run out, the request row stays, marked failed. The reason is only the type of the exception, because its message comes from host code and may hold personal data.
 - **Rejected:** Writing a `FAILED` status row. `notification_status.channel` is `NOT NULL`, and a request that never expanded has no channel.
 
 ### D-143 Unknown user, or no channel overlap
+- **Status:** Accepted, in code (`RequestExpander`, 2026-12-20); nothing calls it until the poller exists.
 - **Decision:** Not retried. The request row stays, marked failed with the reason `UNKNOWN_USER` or `NO_CHANNEL`. Replaces the silent skip of D-057.
 - **Why:** The host got `CREATED`, so there must be a record of why nothing was sent.
 
 ### D-144 Retry limit and backoff
+- **Status:** Accepted, in code for the expand step (`RetryPolicy`, 2026-12-20). Delivery will use it too (item 9). The jitter adds up to a fifth of the delay.
 - **Decision:** 5 attempts in total, the first one included. Exponential backoff starting at 30 seconds, doubling each time, capped at 1 hour, with jitter. Recovering a stuck task counts as an attempt.
 
 ### D-145 What happens to a request row
+- **Status:** Accepted, in code (`RequestExpander`, 2026-12-20); nothing calls it until the poller exists.
 - **Decision:** Deleted in the same transaction as a successful expansion. Failed and rejected request rows are kept.
 - **Why:** Success is already recorded in `notification_status`; for a failure the request row is the only record.
 
 ### D-146 Claim order
+- **Status:** Accepted, in code (2026-12-20).
 - **Decision:** By priority (HIGH, MEDIUM, LOW), then oldest `available_at` first. A numeric `priority_rank` column carries the order, with a matching partial index on the rows that are `QUEUED`.
 - **Why:** An OTP must not wait behind promotions. `priority` is stored as text and would sort HIGH, LOW, MEDIUM.
 - **How (V3):** PostgreSQL computes `priority_rank` from `priority` as a generated column, so the two cannot disagree. Request rows have one too, so an OTP does not wait behind promotions during expansion either. A request without a priority sorts with MEDIUM, because the type's priority is only known during expansion.
 - **Known limit:** LOW can wait for as long as higher priorities keep the queue full.
 
 ### D-147 Poller settings
-- **Decision:** Batch size 50, a tick every 2 seconds, stuck after 5 minutes (exactly 5 minutes counts as stuck), all configurable. It runs on a Spring `TaskScheduler` and can be stopped; it does not use `@Scheduled`.
+- **Status:** Accepted, in code (2026-12-20). No bean starts the poller until there is a worker.
+- **Decision:** A round every 2 seconds when idle, and 0.1 seconds after the previous one while there is work. At most 50 requests are expanded in a round, for about 2 seconds. Stuck after 5 minutes (exactly 5 minutes counts). All configurable. It runs on a Spring `TaskScheduler` of its own, not published as a bean, and can be stopped and started again; it does not use `@Scheduled`.
+- **Changed while building it:** tasks are delivered on threads of their own (5 shared ones at first, since D-159 3 for each channel), and only as many are claimed as can start at once (first planned: always 50). Otherwise an urgent task waits behind a batch, and tasks pass the stuck timeout while still waiting. The fixed 2 seconds would also have limited a server to 5 tasks every 2 seconds.
 - **Who holds a task:** every claim writes a new random `claim_id` on the rows it takes, and recovery clears it. Each later write by the worker (the refresh below, success, retry, dead letter) applies only where the row is still `PROCESSING` with that `claim_id`. If no row matches, another server has taken the task and the worker drops it.
-- **Before each send,** the worker refreshes the task's `updated_at` under that rule, and sends only if the refresh matched a row.
-- **Provider calls must time out well before the stuck timeout.** Otherwise a task could be recovered while its send is still running.
+- **Just before handing a task over,** the poller refreshes its `updated_at` under that rule, and delivers only if the refresh matched a row. Every worker gets this check without asking for it.
+- **One whole delivery, a second provider included, must finish well before the stuck timeout.** Otherwise a task could be recovered while its send is still running. Enforced with the worker (item 8).
 - **Why a claim ID:** `PROCESSING` alone does not say whose claim it is. After a recovery and a second claim, the first worker's refresh would still match, and both would send (found in the review of #29).
-- **Why the refresh:** A batch is claimed together. With slow providers the last tasks could pass the timeout while still waiting, be recovered by another server, and be sent twice.
+- **Why the refresh:** A server can stall between claiming a task and delivering it, long enough for another server to take the task.
 - **Known limit:** A crash after the provider accepts a message and before Beacon records it still causes a second send. Documents must not promise that a duplicate delivery is impossible.
 
 ### D-148 Methods removed from the ports
@@ -732,3 +740,48 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 - **Status:** Accepted, not yet in code (item 8).
 - **Decision:** Just before sending a LOW task, the worker checks the user's quiet hours against the Clock's current time. Inside them, the task goes back to `QUEUED` with `available_at` at the end of the window. This does not count as an attempt. HIGH and MEDIUM are not checked.
 - **Why:** Quiet hours are first worked out from `requestedAt` (D-065). A LOW task requested just before they start, or delayed by a backlog or a retry, could otherwise go out during them. The worker looks the user up again at that point anyway (D-106).
+
+### D-158 What `send()` may do to the host's transaction
+- **Status:** Accepted, in code (2026-12-20).
+- **Decision:**
+  - The request is saved first and the key claimed second. If the claim finds the key was already used, the row is taken back out.
+  - A duplicate, or a failure outside the database, leaves the host's transaction usable. The exception is carried out of the transaction template and thrown afterwards.
+  - After a database error, the host's transaction is marked for rollback, so its commit fails.
+  - Values PostgreSQL cannot store (a zero character, a date outside the years 1 to 9999, anything too long) are rejected before the database is touched.
+- **Why, each shown by an experiment on PostgreSQL 18:**
+  - An exception that passes through Spring's transaction template rolls back the host's work, even if the host catches it.
+  - After a swallowed database error, the commit reports success although everything was rolled back. Beacon had this bug: `JdbcDeduplicationStore` throws a `NotificationException` a host could catch.
+  - Redis cannot release a claimed key. With the claim first, a failed save would use up the key for 24 hours.
+
+---
+
+## 16. Repairs after the audit of 2026-12-20
+
+An audit of the work since 2026-12-18 against the original specification found places where it had left the plan. Abdulmalik approved repairing them before item 7. The order: (1) queue and poller, D-159 to D-161; (2) properties and replaceable parts, D-163; (3) status history and logs; (4) sending on another channel.
+
+### D-159 One channel cannot stop another
+- **Status:** Accepted, in code (2026-12-20).
+- **Decision:** Every channel has delivery threads of its own, 3 unless the host sets another number, and its tasks are claimed separately.
+- **Why:** Specification section 5.5. With 5 threads shared by all channels, 5 hanging SMS messages stopped email and push.
+- **Also (review of #41):** the host's user lookup runs on a thread of its own, because one that hung stopped every channel.
+- **Difference from the specification:** it describes three queues. There is one table with a channel column and three sets of threads, which gives the same separation.
+
+### D-160 Any queue can be used
+- **Status:** Accepted, not yet in code. Reverses the part of D-148 that removed the brokers.
+- **Decision:** `KAFKA`, `RABBITMQ` and `PULSAR` are values of `beacon.queue.type` again. Until one is built, choosing it stops the application with a clear message, unless the host has registered its own `NotificationQueue`. `DeliveryHandler` moves to `beacon-api`, so a host's queue can hand tasks to Beacon.
+- **Tasks wait in the database until they are due,** also with a broker. The poller then sends them to the broker. This departs from the specification, which replaces the table completely, and was approved separately: Kafka cannot hold a message until later, and the table gives delays, priority, and no loss while the broker is down. Trying again because the broker is down does not use up delivery attempts.
+- **Two points from the review of #41 that this must solve:** (1) a handler gets only the task, so it cannot prove that it still holds the claim when it records the result; (2) requests must always be expanded into the database table, never straight into a broker, because a message already sent cannot be rolled back when a later channel fails.
+
+### D-161 The worker lock
+- **Status:** Accepted, not yet in code. Reverses the part of D-148 that removed the lock.
+- **Decision:** The lock comes back in all three stores, for tasks that arrive through a broker, which may deliver twice. Its key is the notification ID and the channel: with the ID alone, an SMS would block its own email. A finished delivery stays marked for 24 hours (configurable).
+- **A locked task is tried again later, not dropped.** This departs from the specification and was approved separately: if the worker that holds the lock has crashed, dropping the task would lose the message.
+
+### D-162 Providers have names, not enum values
+- **Status:** Accepted, not yet in code (first step of item 7).
+- **Decision:** `ProviderName` becomes a name. Built-in ones are constants for each channel (`SmsProviders`, `EmailProviders`, `PushProviders`): Twilio, Termii, SendGrid, Mailgun, Firebase and Brevo. A host's own provider uses any name it likes, the same one it writes in the properties. There is no `CUSTOM`. A name that is neither built in nor registered stops the application at startup. Health is tracked for the channel and the name together.
+- **Why:** A host can have two providers of its own for one channel, as primary and fallback. With one `CUSTOM` value, one failing would block the other.
+
+### D-163 Everything is configurable and replaceable
+- **Status:** Accepted, not yet in code for what exists so far.
+- **Decision:** The host picks, configures or replaces every part. Each has a default, the other built-in choices and their settings are `beacon.*` properties, and the host can supply its own implementation. Beacon never depends on one vendor.

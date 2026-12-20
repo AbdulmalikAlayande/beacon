@@ -13,7 +13,7 @@ The default queue is a database table, but a host may replace it with Kafka, Rab
 
 - `DeliveryTask` (a record in `beacon-api/dto`) is what the library passes around and what every queue implementation accepts.
 - `DeliveryTaskEntity` (in `beacon-core/entity`) is a row of `notification_queue`. Only `DatabaseNotificationQueue` converts between the two.
-- Whoever builds tasks (the listener today, the expand step under ADR 0010) builds `DeliveryTask`s and never touches the entity or its repository.
+- Whoever builds tasks (the expand step) builds `DeliveryTask`s and never touches the entity or its repository.
 - `DeliveryTask` carries: `UUID taskId`, `UUID notificationId`, idempotency key, user ID, channel, type, priority, encrypted context, retry count, `createdAt`, `availableAt`.
 - It does not carry `status` or `updated_at`; those are bookkeeping for the database queue only.
 - `enqueue` returns nothing and throws on failure.
@@ -38,6 +38,6 @@ The default queue is a database table, but a host may replace it with Kafka, Rab
 - `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/port/NotificationQueue.java`
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/queue/DatabaseNotificationQueue.java` (`enqueue` converts the task to an entity and sets `status` to `QUEUED`)
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/entity/DeliveryTaskEntity.java`
-- Tests: `DatabaseNotificationQueueTest` (`putIn_oneTask_savesOneRowWithAllFields`, `putIn_severalTasks_savesAll`, `putIn_null_rejectedClearly`); `NotificationIngestionTransactionalTest.queuedTask_carriesEveryField`.
+- Tests: `DatabaseNotificationQueueTest` (`putIn_oneTask_savesOneRowWithAllFields`, `putIn_severalTasks_savesAll`, `putIn_null_rejectedClearly`); `RequestExpanderTest.task_carriesEveryField`.
 - Not built yet: `enqueueDead` throws `UnsupportedOperationException` until item 9.
-- Not built yet: converting an entity back into a `DeliveryTask` (needed when claiming, ADR 0018).
+- `DatabaseNotificationQueue.claim` converts an entity back into a `DeliveryTask`.

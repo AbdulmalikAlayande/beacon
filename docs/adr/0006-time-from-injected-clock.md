@@ -32,6 +32,6 @@ Much of Beacon's behaviour depends on the current time: quiet hours, scheduled s
 
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/config/BeaconCoreConfig.java` (`clock()`)
 - `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/config/BeaconCoreTestConfig.java` (the fixed clock)
-- Clock use: `NotificationServiceImplementation`, `NotificationRequestedEventListener`, `DatabaseNotificationQueue`, `NotificationStatusEntity.fromTask`, `DefaultDeduplicationStore`, `RedisDeduplicationStore` (all under `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/`).
+- Clock use: `NotificationServiceImplementation`, `RequestExpander`, `DatabaseNotificationQueue`, `NotificationStatusEntity.fromTask`, `DefaultDeduplicationStore`, `RedisDeduplicationStore` (all under `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/`).
 - Columns: `beacon-core/src/main/resources/db/beacon/V1__init_beacon_schema.sql`.
 - Not yet true: `deduplication_store.created_at` is filled by the database's `now()`, because `JdbcDeduplicationStore` inserts only the key (register G-29).
