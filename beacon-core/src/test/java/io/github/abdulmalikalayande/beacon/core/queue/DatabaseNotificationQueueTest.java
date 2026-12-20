@@ -178,7 +178,7 @@ class DatabaseNotificationQueueTest {
 		// from the Clock: a query using the database's now() would claim the row.
 		row().availableAt(now().plusSeconds(1)).save();
 		
-		assertThat(queue.claim(10)).isEmpty();
+		assertThat(queue.claim(NotificationChannel.EMAIL, 10)).isEmpty();
 	}
 	
 	@Test
@@ -197,7 +197,7 @@ class DatabaseNotificationQueueTest {
 	@Test
 	@DisplayName("claiming an empty queue returns an empty result, not an error")
 	void claim_emptyQueue_returnsEmpty() {
-		assertThat(queue.claim(10)).isEmpty();
+		assertThat(queue.claim(NotificationChannel.EMAIL, 10)).isEmpty();
 	}
 	
 	@Test
@@ -205,7 +205,7 @@ class DatabaseNotificationQueueTest {
 	void claim_respectsBatchSize() {
 		saveRows(10);
 		
-		assertThat(queue.claim(3)).hasSize(3);
+		assertThat(queue.claim(NotificationChannel.EMAIL, 3)).hasSize(3);
 		assertThat(countWithStatus("PROCESSING")).isEqualTo(3);
 		assertThat(countWithStatus("QUEUED")).isEqualTo(7);
 	}
@@ -215,14 +215,14 @@ class DatabaseNotificationQueueTest {
 	void claim_fewerRowsThanBatch_returnsAllReady() {
 		saveRows(2);
 		
-		assertThat(queue.claim(10)).hasSize(2);
+		assertThat(queue.claim(NotificationChannel.EMAIL, 10)).hasSize(2);
 	}
 	
 	@Test
 	@DisplayName("a batch size of zero or less is rejected")
 	void claim_invalidBatchSize_rejected() {
-		assertThrows(IllegalArgumentException.class, () -> queue.claim(0));
-		assertThrows(IllegalArgumentException.class, () -> queue.claim(-1));
+		assertThrows(IllegalArgumentException.class, () -> queue.claim(NotificationChannel.EMAIL, 0));
+		assertThrows(IllegalArgumentException.class, () -> queue.claim(NotificationChannel.EMAIL, -1));
 	}
 	
 	@Test
@@ -246,6 +246,18 @@ class DatabaseNotificationQueueTest {
 		assertThat(claimedIds(10)).containsExactly(high, medium, low);
 	}
 	
+	@Test
+	@DisplayName("only tasks of the asked channel are claimed, however urgent the others are")
+	void claim_onlyTheAskedChannel() {
+		UUID email = row().priority(NotificationPriority.LOW).save();
+		UUID sms = row().channel(NotificationChannel.SMS).priority(NotificationPriority.HIGH).save();
+		
+		assertThat(claimedIds(10)).containsExactly(email);
+		assertThat(stored(sms)).containsEntry("status", "QUEUED").containsEntry("claim_id", null);
+		assertThat(queue.claim(NotificationChannel.PUSH, 10)).isEmpty();
+		assertThat(queue.claim(NotificationChannel.SMS, 10)).hasSize(1);
+	}
+	
 	// ================================================================
 	// 3. CLAIMING: WHAT HAPPENS TO CLAIMED ROWS
 	// ================================================================
@@ -255,7 +267,7 @@ class DatabaseNotificationQueueTest {
 	void claim_marksRowsProcessing() {
 		UUID id = row().save();
 		
-		ClaimedTask claimed = queue.claim(1).getFirst();
+		ClaimedTask claimed = queue.claim(NotificationChannel.EMAIL, 1).getFirst();
 		
 		assertThat(claimed.claimId()).isNotNull();
 		assertThat(stored(id)).containsEntry("status", "PROCESSING").containsEntry("claim_id", claimed.claimId());
@@ -266,7 +278,7 @@ class DatabaseNotificationQueueTest {
 	void claim_setsUpdatedAtFromClock() {
 		UUID id = row().updatedAt(now().minusSeconds(3600)).save();
 		
-		queue.claim(1);
+		queue.claim(NotificationChannel.EMAIL, 1);
 		
 		assertThat(stored(id)).containsEntry("updated_at", Timestamp.from(now()));
 	}
@@ -276,8 +288,8 @@ class DatabaseNotificationQueueTest {
 	void claim_sameRowNeverReturnedTwice() {
 		row().save();
 		
-		assertThat(queue.claim(10)).hasSize(1);
-		assertThat(queue.claim(10)).isEmpty();
+		assertThat(queue.claim(NotificationChannel.EMAIL, 10)).hasSize(1);
+		assertThat(queue.claim(NotificationChannel.EMAIL, 10)).isEmpty();
 	}
 	
 	@Test
@@ -289,7 +301,7 @@ class DatabaseNotificationQueueTest {
 				now().minusSeconds(90), now().minusSeconds(30));
 		queue.enqueue(original);
 		
-		assertThat(queue.claim(1).getFirst().task()).isEqualTo(original);
+		assertThat(queue.claim(NotificationChannel.PUSH, 1).getFirst().task()).isEqualTo(original);
 	}
 	
 	@Test
@@ -298,7 +310,7 @@ class DatabaseNotificationQueueTest {
 		UUID id = row().retryCount(2).availableAt(now().minusSeconds(30)).save();
 		Map<String, Object> before = stored(id);
 		
-		assertThat(queue.claim(1)).hasSize(1);
+		assertThat(queue.claim(NotificationChannel.EMAIL, 1)).hasSize(1);
 		
 		assertThat(stored(id)).containsEntry("retry_count", before.get("retry_count"))
 				.containsEntry("available_at", before.get("available_at"))
@@ -311,7 +323,7 @@ class DatabaseNotificationQueueTest {
 		UUID id = row().save();
 		
 		new TransactionTemplate(transactionManager).executeWithoutResult(surrounding -> {
-			queue.claim(1);
+			queue.claim(NotificationChannel.EMAIL, 1);
 			surrounding.setRollbackOnly();
 		});
 		
@@ -478,7 +490,7 @@ class DatabaseNotificationQueueTest {
 	@DisplayName("refreshing a claim that still holds restarts the stuck timeout")
 	void refresh_ownClaim_restartsTheTimeout() {
 		UUID id = row().save();
-		ClaimedTask claimed = queue.claim(1).getFirst();
+		ClaimedTask claimed = queue.claim(NotificationChannel.EMAIL, 1).getFirst();
 		setUpdatedAt(id, now().minus(TIMEOUT));
 		
 		assertThat(queue.refreshClaim(claimed)).isTrue();
@@ -491,10 +503,10 @@ class DatabaseNotificationQueueTest {
 	@DisplayName("a slow server that wakes up after its task was given to another one no longer holds it")
 	void refresh_afterAnotherServerTookTheTask_fails() {
 		UUID id = row().save();
-		ClaimedTask slowServer = queue.claim(1).getFirst();
+		ClaimedTask slowServer = queue.claim(NotificationChannel.EMAIL, 1).getFirst();
 		setUpdatedAt(id, now().minus(TIMEOUT));
 		queue.recoverStuck(TIMEOUT);
-		ClaimedTask otherServer = queue.claim(1).getFirst();
+		ClaimedTask otherServer = queue.claim(NotificationChannel.EMAIL, 1).getFirst();
 		
 		assertThat(otherServer.task().taskId()).isEqualTo(slowServer.task().taskId());
 		assertThat(queue.refreshClaim(slowServer)).isFalse();
@@ -505,7 +517,7 @@ class DatabaseNotificationQueueTest {
 	@DisplayName("a claim no longer holds once its task is back in the queue, or gone")
 	void refresh_afterRecoveryOrDeletion_fails() {
 		UUID id = row().save();
-		ClaimedTask claimed = queue.claim(1).getFirst();
+		ClaimedTask claimed = queue.claim(NotificationChannel.EMAIL, 1).getFirst();
 		setUpdatedAt(id, now().minus(TIMEOUT));
 		queue.recoverStuck(TIMEOUT);
 		
@@ -524,7 +536,7 @@ class DatabaseNotificationQueueTest {
 	}
 	
 	private List<UUID> claimedIds(int batchSize) {
-		return queue.claim(batchSize).stream().map(claimed -> claimed.task().taskId()).toList();
+		return queue.claim(NotificationChannel.EMAIL, batchSize).stream().map(claimed -> claimed.task().taskId()).toList();
 	}
 	
 	private Map<String, Object> stored(UUID id) {
@@ -561,12 +573,14 @@ class DatabaseNotificationQueueTest {
 	private final class Row {
 		private NotificationStatus status = NotificationStatus.QUEUED;
 		private NotificationPriority priority = NotificationPriority.HIGH;
+		private NotificationChannel channel = NotificationChannel.EMAIL;
 		private int retryCount = 0;
 		private Instant availableAt = now();
 		private Instant updatedAt = now();
 		
 		Row status(NotificationStatus value) { status = value; return this; }
 		Row priority(NotificationPriority value) { priority = value; return this; }
+		Row channel(NotificationChannel value) { channel = value; return this; }
 		Row retryCount(int value) { retryCount = value; return this; }
 		Row availableAt(Instant value) { availableAt = value; return this; }
 		Row updatedAt(Instant value) { updatedAt = value; return this; }
@@ -576,8 +590,8 @@ class DatabaseNotificationQueueTest {
 			jdbcTemplate.update("""
 					INSERT INTO notification_queue (id, notification_id, idempotency_key, user_id, channel, type,
 					    priority, status, retry_count, available_at, created_at, updated_at)
-					VALUES (?, ?, ?, 'user-1', 'EMAIL', 'OTP', ?, ?, ?, ?, ?, ?)
-					""", id, UUID.randomUUID(), "key-" + id, priority.name(), status.name(), retryCount,
+					VALUES (?, ?, ?, 'user-1', ?, 'OTP', ?, ?, ?, ?, ?, ?)
+					""", id, UUID.randomUUID(), "key-" + id, channel.name(), priority.name(), status.name(), retryCount,
 					Timestamp.from(availableAt), Timestamp.from(now()), Timestamp.from(updatedAt));
 			return id;
 		}

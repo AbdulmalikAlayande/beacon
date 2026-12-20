@@ -151,8 +151,8 @@
 - **Rejected:** `UNIQUE (idempotency_key)`, which crashes the moment a user has two channels enabled.
 
 ### D-034 Partial index for polling
-- **Status:** Accepted, in code. Since V3: `idx_notification_queue_claim ON notification_queue (priority_rank, available_at) WHERE status = 'QUEUED'`.
-- **Why `priority_rank` comes first:** claiming goes by priority (D-146).
+- **Status:** Accepted, in code. Since V4: `idx_notification_queue_claim_by_channel ON notification_queue (channel, priority_rank, available_at) WHERE status = 'QUEUED'`.
+- **Why these columns:** tasks are claimed for each channel separately (D-159), by priority and then age (D-146). With 100,000 emails waiting, looking for a push task took 72 ms without the channel in the index and 0.3 ms with it.
 
 ### D-035 Enums are stored as strings
 - **Status:** Accepted, in code. Every `@Enumerated` uses `EnumType.STRING`, never `ORDINAL`.
@@ -692,7 +692,7 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 ### D-147 Poller settings
 - **Status:** Accepted, in code (2026-12-20). No bean starts the poller until there is a worker.
 - **Decision:** A round every 2 seconds when idle, and 0.1 seconds after the previous one while there is work. At most 50 requests are expanded in a round, for about 2 seconds. Stuck after 5 minutes (exactly 5 minutes counts). All configurable. It runs on a Spring `TaskScheduler` of its own, not published as a bean, and can be stopped and started again; it does not use `@Scheduled`.
-- **Changed while building it:** tasks are delivered on 5 threads, and only as many are claimed as can start at once (first planned: always 50). Otherwise an urgent task waits behind a batch, and tasks pass the stuck timeout while still waiting. The fixed 2 seconds would also have limited a server to 5 tasks every 2 seconds.
+- **Changed while building it:** tasks are delivered on threads of their own (5 shared ones at first, since D-159 3 for each channel), and only as many are claimed as can start at once (first planned: always 50). Otherwise an urgent task waits behind a batch, and tasks pass the stuck timeout while still waiting. The fixed 2 seconds would also have limited a server to 5 tasks every 2 seconds.
 - **Who holds a task:** every claim writes a new random `claim_id` on the rows it takes, and recovery clears it. Each later write by the worker (the refresh below, success, retry, dead letter) applies only where the row is still `PROCESSING` with that `claim_id`. If no row matches, another server has taken the task and the worker drops it.
 - **Just before handing a task over,** the poller refreshes its `updated_at` under that rule, and delivers only if the refresh matched a row. Every worker gets this check without asking for it.
 - **One whole delivery, a second provider included, must finish well before the stuck timeout.** Otherwise a task could be recovered while its send is still running. Enforced with the worker (item 8).
@@ -752,3 +752,34 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
   - An exception that passes through Spring's transaction template rolls back the host's work, even if the host catches it.
   - After a swallowed database error, the commit reports success although everything was rolled back. Beacon had this bug: `JdbcDeduplicationStore` throws a `NotificationException` a host could catch.
   - Redis cannot release a claimed key. With the claim first, a failed save would use up the key for 24 hours.
+
+---
+
+## 16. Repairs after the audit of 2026-12-20
+
+An audit of the work since 2026-12-18 against the original specification found places where it had left the plan. Abdulmalik approved repairing them before item 7. The order: (1) queue and poller, D-159 to D-161; (2) properties and replaceable parts, D-163; (3) status history and logs; (4) sending on another channel.
+
+### D-159 One channel cannot stop another
+- **Status:** Accepted, in code (2026-12-20).
+- **Decision:** Every channel has delivery threads of its own, 3 unless the host sets another number, and its tasks are claimed separately.
+- **Why:** Specification section 5.5. With 5 threads shared by all channels, 5 hanging SMS messages stopped email and push.
+- **Difference from the specification:** it describes three queues. There is one table with a channel column and three sets of threads, which gives the same separation.
+
+### D-160 Any queue can be used
+- **Status:** Accepted, not yet in code. Reverses the part of D-148 that removed the brokers.
+- **Decision:** `KAFKA`, `RABBITMQ` and `PULSAR` are values of `beacon.queue.type` again. Until one is built, choosing it stops the application with a clear message, unless the host has registered its own `NotificationQueue`. `DeliveryHandler` moves to `beacon-api`, so a host's queue can hand tasks to Beacon.
+- **Tasks wait in the database until they are due,** also with a broker. The poller then sends them to the broker. This departs from the specification, which replaces the table completely, and was approved separately: Kafka cannot hold a message until later, and the table gives delays, priority, and no loss while the broker is down. Trying again because the broker is down does not use up delivery attempts.
+
+### D-161 The worker lock
+- **Status:** Accepted, not yet in code. Reverses the part of D-148 that removed the lock.
+- **Decision:** The lock comes back in all three stores, for tasks that arrive through a broker, which may deliver twice. Its key is the notification ID and the channel: with the ID alone, an SMS would block its own email. A finished delivery stays marked for 24 hours (configurable).
+- **A locked task is tried again later, not dropped.** This departs from the specification and was approved separately: if the worker that holds the lock has crashed, dropping the task would lose the message.
+
+### D-162 Providers have names, not enum values
+- **Status:** Accepted, not yet in code (first step of item 7).
+- **Decision:** `ProviderName` becomes a name. Built-in ones are constants for each channel (`SmsProviders`, `EmailProviders`, `PushProviders`): Twilio, Termii, SendGrid, Mailgun, Firebase and Brevo. A host's own provider uses any name it likes, the same one it writes in the properties. There is no `CUSTOM`. A name that is neither built in nor registered stops the application at startup. Health is tracked for the channel and the name together.
+- **Why:** A host can have two providers of its own for one channel, as primary and fallback. With one `CUSTOM` value, one failing would block the other.
+
+### D-163 Everything is configurable and replaceable
+- **Status:** Accepted, not yet in code for what exists so far.
+- **Decision:** The host picks, configures or replaces every part. Each has a default, the other built-in choices and their settings are `beacon.*` properties, and the host can supply its own implementation. Beacon never depends on one vendor.

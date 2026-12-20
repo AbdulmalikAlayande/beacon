@@ -13,7 +13,7 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 
 - **Claiming belongs to the database queue, not the port.** `claim(batchSize)` and `recoverStuck(timeout)` are methods of `DatabaseNotificationQueue`, not of `NotificationQueue`. What every queue shares on the way out is a small handler interface ("here is a task to deliver"), which the queue poller calls and the worker implements. It is `DeliveryHandler`.
 - **A claim is a short transaction.** In one short transaction:
-  1. select up to N ready rows (`status = 'QUEUED' AND available_at <= :now`) with `FOR UPDATE SKIP LOCKED`;
+  1. select up to N ready rows of one channel (`status = 'QUEUED' AND channel = :channel AND available_at <= :now`) with `FOR UPDATE SKIP LOCKED`;
   2. set them to `PROCESSING`, with a new `claim_id` and with `updated_at` from the Clock;
   3. commit;
   4. then hand them to the handler.
@@ -39,7 +39,8 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - Decided 2026-12-20 (register D-144, D-146, D-147):
   - claim order is priority, then oldest first, using a numeric `priority_rank` column with a matching partial index; LOW can wait while higher priorities fill the queue;
   - a round every 2 seconds when idle and 0.1 seconds after the previous one while there is work, at most 50 requests expanded per round, stuck at 5 minutes or more, all configurable;
-  - tasks are delivered on 5 threads of their own, and **only as many are claimed as can start at once**. Claiming a full batch and delivering it one by one would make an urgent task wait behind the batch, and tasks would pass their stuck timeout while still waiting, which uses up attempts without trying;
+  - **every channel has delivery threads of its own** (3 each unless set otherwise) and its tasks are claimed separately, so a provider that hangs holds up only its own channel (register D-159). The original specification asks for this in section 5.5; the first version of the poller shared 5 threads between all channels and broke it;
+  - **only as many tasks are claimed as can start at once**. Claiming a full batch and delivering it one by one would make an urgent task wait behind the batch, and tasks would pass their stuck timeout while still waiting, which uses up attempts without trying;
   - the poller has its own threads and does not publish them as beans: a scheduler bean makes Spring Boot leave out the host's own, and sharing the host's would let its jobs hold up Beacon;
   - stopping claims nothing more, then waits up to 20 seconds for running deliveries without interrupting them;
   - every claim writes a new random `claim_id`; just before handing a task over, the poller refreshes `updated_at` where the row is still `PROCESSING` with that `claim_id`, and delivers only if a row matched. The refresh restarts the stuck timeout;
@@ -57,7 +58,7 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/queue/DatabaseNotificationQueue.java`: `claim`, `refreshClaim` and `recoverStuck`. A claimed task is returned as `ClaimedTask`, which keeps the claim ID out of the public `DeliveryTask`.
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/repository/DeliveryTaskRepository.java` (the queries)
-- The claim and recovery indexes in `beacon-core/src/main/resources/db/beacon/V3__create_notification_request.sql`.
+- The claim and recovery indexes in `beacon-core/src/main/resources/db/beacon/V3__create_notification_request.sql` and `V4__claim_tasks_by_channel.sql`.
 - Tests: `DatabaseNotificationQueueTest`.
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/poller/QueuePoller.java` and `PollerSettings.java`, with `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/delivery/DeliveryHandler.java`. Tests: `QueuePollerTest`, `QueuePollerIntegrationTest`.
 - No bean starts the poller yet: there is no worker to deliver anything.
