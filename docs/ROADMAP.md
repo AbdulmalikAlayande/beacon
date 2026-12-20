@@ -55,7 +55,7 @@ Decisions: [ADR 0010](adr/0010-send-writes-request-row-transactional-outbox.md),
 - [x] `DatabaseNotificationQueue.enqueue`
 - [x] Migration V3: `notification_request`, plus `priority_rank` and its index, `claim_id`, and `provider_message_id`
 - [ ] `send()` inserts the request row in the host's transaction; no event, no listener
-- [ ] The expand step: lock a request row with `SKIP LOCKED`, expand it into channel tasks and status rows, and delete it, all in one transaction
+- [x] The expand step (`RequestExpander`; nothing calls it until the poller exists): lock a request row with `SKIP LOCKED`, expand it into channel tasks and status rows, and delete it, all in one transaction
 - [ ] Claim tasks: `claim(batchSize)` with `SKIP LOCKED`, setting `PROCESSING` and a new `claim_id`
 - [ ] Stuck-row recovery: `recoverStuck(timeout)`, clearing `claim_id`
 - [ ] The queue poller: each tick recovers, expands, then claims, and never lets an exception escape
