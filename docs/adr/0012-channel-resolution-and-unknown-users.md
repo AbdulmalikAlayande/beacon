@@ -22,9 +22,9 @@ One request can reach a user on several channels. Which channels depends on thre
 ## Consequences
 
 - A user never receives a notification on a channel they have not enabled.
-- A host can deliberately send on a channel the type does not list. Explicit channels are not checked against the type's supported channels at all, so an OTP can go out by EMAIL if the host asks for it. Whether to limit this is open (O-17).
-- A request with no channel overlap, or for an unknown user, produces nothing and raises no error. The host still gets a `CREATED` response.
-- Under ADR 0010, what happens to a request whose user is unknown at expansion time is open again (O-20).
+- A host can deliberately send on a channel the type does not list. Explicit channels are not checked against the type's supported channels at all, so an OTP can go out by EMAIL if the host asks for it. This is intended (register D-153).
+- Today, a request with no channel overlap, or for an unknown user, queues nothing and only logs a warning. The host still gets a `CREATED` response.
+- Under ADR 0010, a request for an unknown user or with no channel overlap keeps its request row, marked failed with the reason (register D-143, not built yet).
 
 ## Alternatives rejected
 
@@ -35,5 +35,5 @@ The register records no rejected alternatives for these decisions.
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/listener/NotificationRequestedEventListener.java` (`onNotificationRequested`, `resolveEffectiveChannels`)
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/defaults/DefaultNotificationTypeRegistry.java`
 - Tests in `NotificationIngestionTransactionalTest`: `noExplicitChannels_queuesIntersectionOfTypeAndUser`, `explicitChannels_areIntersectedWithUserChannels`, `explicitChannels_takePrecedenceOverTypeRegistry`, `noChannelOverlap_nothingQueued_noException`, `userWithNoEnabledChannels_nothingQueued`, `unknownUser_nothingQueued_noException`.
-- Not yet true: a `null` set of enabled channels throws a `NullPointerException` in `resolveEffectiveChannels` (register G-22).
+- A `null` set of enabled channels is treated as none enabled (register G-22, fixed in #26). Test: `NotificationRequestedEventListenerTest.nullEnabledChannels_queuesNothing_doesNotThrow`.
 - Not built yet: the expand step (ADR 0010).

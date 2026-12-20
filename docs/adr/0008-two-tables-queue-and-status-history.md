@@ -23,7 +23,7 @@ Beacon needs two different things from its database. Workers need a table of pen
 - Polling stays fast because the work table holds only unfinished tasks.
 - The status history survives the queue rows being deleted.
 - The audit trail does not depend on which queue implementation is used. If a Kafka queue replaced the database queue, the status record would still be written.
-- If claiming is ordered by priority (O-02), the poll index may need `priority` as well.
+- Claiming is ordered by priority (register D-146), so the poll index has to include `priority_rank`. Not built yet.
 
 ## Alternatives rejected
 

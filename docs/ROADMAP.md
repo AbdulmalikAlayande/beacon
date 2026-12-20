@@ -38,7 +38,7 @@ Design decisions are in [`docs/adr/`](adr/README.md). Gap (G-xx) and open-questi
 - [x] `RedisDeduplicationStore`
 - [x] Same-key race tests for all three
 - [ ] The JDBC store as the default bean, selected by a property (item 10)
-- [ ] Retention for `deduplication_store` (O-07)
+- [ ] Retention for `deduplication_store` (register D-154)
 
 ### Item 5. Ingestion
 
@@ -53,7 +53,7 @@ The after-commit design is superseded by item 6's request table ([ADR 0029](adr/
 Decisions: [ADR 0010](adr/0010-send-writes-request-row-transactional-outbox.md), [ADR 0017](adr/0017-delivery-task-is-the-queue-contract.md), [ADR 0018](adr/0018-claiming-the-database-queue.md).
 
 - [x] `DatabaseNotificationQueue.enqueue`
-- [ ] Migration for the request table (proposed name `notification_request`)
+- [ ] Migration V3: `notification_request`, plus `priority_rank` and its index, and `provider_message_id`
 - [ ] `send()` inserts the request row in the host's transaction; no event, no listener
 - [ ] The expand step: claim request rows with `SKIP LOCKED`, then expand each into channel tasks and status rows in one transaction with marking it expanded
 - [ ] Claim tasks: `claim(batchSize)` with `SKIP LOCKED`, setting `PROCESSING`
@@ -61,7 +61,7 @@ Decisions: [ADR 0010](adr/0010-send-writes-request-row-transactional-outbox.md),
 - [ ] The queue poller: each tick recovers, expands, then claims, and never lets an exception escape
 - [ ] Rework the ingestion tests for the request table (most of `NotificationIngestionTransactionalTest`; rewrite `listenerWaitsForCommit_notForPublish` and `noTransaction_tasksAreQueuedImmediately`)
 - [ ] Fill in the stub tests in `DatabaseNotificationQueueTest` (24) and `OutboxPollerTest` (8)
-- Open: O-02 (claim order, timeout, batch size, interval, scheduler), O-03 (`enqueueDelayed`), O-19 (retrying a failing expansion), O-20 (unknown users), O-21 (keep or delete expanded request rows)
+- Decided 2026-12-20: register D-141 to D-148 and D-154
 
 ### Item 7. Providers
 
@@ -84,7 +84,6 @@ Decisions: [ADR 0016](adr/0016-simple-template-engine-render-at-worker.md), [ADR
 - [ ] Fall back to the next provider when a circuit is open; never record a 429 as a failure
 - [ ] On success: delete the queue row, status `SENT` with the provider's name
 - [ ] Tests proving no personal data in logs or failure reasons
-- Open: O-08 (the delivery-lock methods)
 
 ### Item 9. Retries and dead letters
 
@@ -93,14 +92,14 @@ Decision: [ADR 0020](adr/0020-delivery-suppression-outcomes-no-personal-data.md)
 - [ ] Temporary failure: `retry_count + 1`, exponential backoff on `available_at`, back to `QUEUED`
 - [ ] Permanent failure or retry limit: dead letter (`FAILED`) with a reason free of personal data
 - [ ] `enqueueDead`
-- Open: O-23 (retry limit and backoff numbers)
+- Decided 2026-12-20: 5 attempts, 30 seconds doubling to 1 hour (register D-144)
 
 ## After item 9 (proposed order, not final)
 
-- **Item 10. Starter auto-configuration and wiring** (the first usable version): every bean registered with `@Bean` and conditions ([ADR 0005](adr/0005-beans-registered-with-bean-never-component.md)); the default dedup store and its property; the encryption key property (O-06); Beacon's own Flyway instance ([ADR 0007](adr/0007-flyway-owns-the-schema.md)).
+- **Item 10. Starter auto-configuration and wiring** (the first usable version): every bean registered with `@Bean` and conditions ([ADR 0005](adr/0005-beans-registered-with-bean-never-component.md)); the default dedup store and its property; the encryption key property (register D-149); Beacon's own Flyway instance ([ADR 0007](adr/0007-flyway-owns-the-schema.md)).
 - **Item 11. Webhooks** with delivery status and automatic suppression ([ADR 0021](adr/0021-webhooks-hmac-and-daily-reconciliation.md)).
 - **Item 12. `getStatus`.**
-- **Item 13. Batch sends** ([ADR 0022](adr/0022-batch-sends.md); O-22).
+- **Item 13. Batch sends** ([ADR 0022](adr/0022-batch-sends.md)).
 - **Item 14. Reconciliation** ([ADR 0021](adr/0021-webhooks-hmac-and-daily-reconciliation.md)).
 - **Item 15. `beacon-test` fixtures** for host applications.
 - **Item 16. First release.**
@@ -136,7 +135,7 @@ Every open gap from the decision register, as work items. Each line names the ga
 - [ ] G-25 `notificationId` is a `UUID` in some types and a `String` in others
 - [ ] G-26 Status rows are linked to queue rows only by key and channel
 - [ ] G-27 The Clock is read several times per task
-- [ ] G-28 Explicit channels are not checked against the type's channels (O-17)
+- [x] G-28 Explicit channels are not checked against the type's channels (intended, register D-153)
 - [ ] G-29 `deduplication_store` gets its ID and `created_at` from the database
 - [ ] G-30 The `notification_status` indexes on `(status)` do not support time-range queries
 - [ ] G-31 No CHECK constraints on enum columns
@@ -172,17 +171,5 @@ Every open gap from the decision register, as work items. Each line names the ga
 
 | ID | Question | Needed by |
 |---|---|---|
-| O-02 | Claim order, stuck-row timeout, batch size, poll interval, scheduler | Item 6 |
-| O-03 | Remove `enqueueDelayed` (removal agreed) | Item 6 |
-| O-06 | How the host supplies and rotates the encryption key (proposal recorded) | Item 10 |
-| O-07 | Retention for `deduplication_store` | Item 10 |
-| O-08 | Keep or remove the delivery-lock methods | Item 8 |
 | O-14 | Whether held tasks show `DELAYED`, and whether `CREATED` is ever written | Item 6 |
-| O-15 | Cross-channel fallback | Item 8 |
-| O-17 | Limit explicit channels to the type's channels | Item 6 |
 | O-18 | Which licence | Before outside contributions |
-| O-19 | Retry and backoff for a failing expansion | Item 6 |
-| O-20 | What happens to a request whose user is unknown | Item 6 |
-| O-21 | Keep or delete expanded request rows | Item 6 |
-| O-22 | How batch sends fit the request-row design | Item 13 |
-| O-23 | Retry limit and backoff numbers for delivery | Item 9 |
