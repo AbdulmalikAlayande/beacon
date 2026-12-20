@@ -14,7 +14,7 @@ Not every notification is equally urgent. An OTP has to arrive now; a promotion 
 - **Default priority:** if the request has no priority, it comes from the type registry: `priority = request.priority() ?? registry.getPriority(type)`.
 - **What each priority means:**
   - HIGH ignores quiet hours.
-  - MEDIUM ignores quiet hours, because payment receipts and order confirmations are expected the moment the user acts. It differs from HIGH only in claim order, which is still open (O-02).
+  - MEDIUM ignores quiet hours, because payment receipts and order confirmations are expected the moment the user acts. It differs from HIGH only in claim order (register D-146).
   - LOW waits for quiet hours to end.
 - **When a task becomes available:** start from `scheduledAt` if the host gave one, otherwise from the time of the request. Then apply quiet hours. The result is the task's `availableAt`. Under ADR 0010, "the time of the request" is the request row's `requestedAt`, never the time of expansion.
 - **Quiet hours** are implemented as a separate `QuietHoursPolicy` class:

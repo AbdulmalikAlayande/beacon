@@ -26,8 +26,9 @@ Once a task is claimed, the worker has to deliver it, and several things can go 
 - Contact details never sit in the queue, and the latest values are always used.
 - `SENT` means the provider accepted the message, not that the user received it.
 - Every queue row eventually leaves the queue: deleted on success, or turned into a dead letter.
-- The retry limit and the backoff numbers are not decided (O-23).
-- Cross-channel fallback, when every provider for a channel fails, is open (O-15).
+- 5 attempts, with exponential backoff from 30 seconds to 1 hour, with jitter (register D-144).
+- Cross-channel fallback is not in the first version (register D-155).
+- Only the notification ID and task ID may be logged (register D-152).
 
 ## Alternatives rejected
 

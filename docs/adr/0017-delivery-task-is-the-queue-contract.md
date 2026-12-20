@@ -23,7 +23,7 @@ The default queue is a database table, but a host may replace it with Kafka, Rab
 - Any queue implementation can be swapped in without touching the code that builds tasks.
 - The database queue's bookkeeping columns stay private to it.
 - A failed `enqueue` throws, which rolls back the transaction that is writing the tasks; a failure cannot be silently ignored.
-- `enqueueDelayed` duplicates what `availableAt` already expresses. Its removal is agreed but it stays until removed (O-03).
+- `enqueueDelayed` duplicates what `availableAt` already expresses. It is to be removed (register D-148).
 
 ## Alternatives rejected
 

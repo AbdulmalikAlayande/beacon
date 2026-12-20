@@ -23,6 +23,7 @@ Notifications are short texts with a few values filled in: a name, an amount, an
 
 ## Consequences
 
+- Context values in email bodies will be HTML-escaped by default (register D-151, not built yet).
 - A missing optional field cannot break an OTP.
 - No template library is added to the host.
 - The queue stays small, because it holds only the encrypted context (ADR 0014).

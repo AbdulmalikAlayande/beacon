@@ -14,7 +14,7 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - **Claiming belongs to the database queue, not the port.** `claim(batchSize)` and `recoverStuck(timeout)` are methods of `DatabaseNotificationQueue`, not of `NotificationQueue`. What every queue shares on the way out is a small handler interface ("here is a task to deliver"), which the queue poller calls and the worker implements. This document calls it "the delivery handler"; its name is chosen when it is built.
 - **A claim is a short transaction.** In one short transaction:
   1. select up to N ready rows (`status = 'QUEUED' AND available_at <= :now`) with `FOR UPDATE SKIP LOCKED`;
-  2. set them to `PROCESSING`, with `updated_at` from the Clock;
+  2. set them to `PROCESSING`, with a new `claim_id` and with `updated_at` from the Clock;
   3. commit;
   4. then hand them to the handler.
 
@@ -32,14 +32,14 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - Several application instances can poll at once without waiting for each other or claiming the same row.
 - No transaction stays open during a slow provider call; the `PROCESSING` status keeps a row claimed after its lock is released.
 - A server that dies after claiming leaves its tasks `PROCESSING` only until the timeout. Counting each recovery in `retry_count` lets the retry limit (item 9) stop a task that crashes the server every time.
-- Because expansion runs before claiming, a request expanded in a tick can be claimed in the same tick, so an OTP is not delayed by an extra poll interval. A busy tick spends time expanding before it delivers anything; that is acceptable at Beacon's scale, and the batch sizes in O-02 cover it.
+- Because expansion runs before claiming, a request expanded in a tick can be claimed in the same tick, so an OTP is not delayed by an extra poll interval. A busy tick spends time expanding before it delivers anything; that is acceptable at Beacon's scale, and the batch size limits it.
 - A broker-based queue needs no claim or recovery code; it only calls the same delivery handler.
-- Still open (O-02, to be decided during item 6):
-  - whether HIGH is claimed before MEDIUM before LOW, or strictly oldest first (if by priority, the poll index may need `priority`);
-  - the stuck-row timeout, and whether a row exactly at the timeout counts as stuck;
-  - the default batch size and poll interval;
-  - the scheduling mechanism (a `ScheduledExecutorService` owned by the poller, or a Spring `TaskScheduler`).
-- Also open: retry and backoff for a failing expansion (O-19).
+- Decided 2026-12-20 (register D-144, D-146, D-147):
+  - claim order is priority, then oldest first, using a numeric `priority_rank` column with a matching partial index; LOW can wait while higher priorities fill the queue;
+  - batch size 50, a tick every 2 seconds, stuck at 5 minutes or more, all configurable, run by a stoppable Spring `TaskScheduler`;
+  - every claim writes a new random `claim_id`; before each send, and for every later write, the worker checks that the row is still `PROCESSING` with its own `claim_id`, and drops the task if it is not, so two servers never send the same claimed task;
+  - provider calls time out well before the stuck timeout, so a task is not recovered while it is being sent;
+  - a crash between the provider accepting a message and Beacon recording it can still cause a second send.
 
 ## Alternatives rejected
 

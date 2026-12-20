@@ -36,10 +36,11 @@ Whatever replaces it must not let Beacon break the host's own transaction: a not
 - Beacon's tables must share the host's database and transaction. There is no separate datasource for Beacon.
 - The event, the listener and their tests change. Most of `NotificationIngestionTransactionalTest` checks queue and status rows straight after commit; those rows now exist only after expansion, so the tests must run the expand step first or check the request table. `listenerWaitsForCommit_notForPublish` and `noTransaction_tasksAreQueuedImmediately` are tied to the listener and are rewritten.
 - The rollback behaviour of the dedup stores does not change (ADR 0015): the JDBC store's claim rolls back with the host; the in-memory and Redis stores keep the key claimed.
-- Still open:
-  - how a failing expansion is retried and with what backoff (O-19);
-  - what happens to a request whose user is unknown (O-20);
-  - whether expanded request rows are deleted or kept (O-21).
+- Decided 2026-12-20 (register D-141 to D-145):
+  - a failing expansion is retried up to 5 times with exponential backoff, then the request row is kept, marked failed;
+  - an unknown user, or no channel overlap, is not retried; the request row is kept with that reason;
+  - a key and channel already in `notification_status` end the request as rejected, never retried;
+  - a successfully expanded request row is deleted in the same transaction.
 
 ## Alternatives rejected
 
