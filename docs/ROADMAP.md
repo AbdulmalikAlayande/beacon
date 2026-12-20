@@ -173,3 +173,4 @@ Every open gap from the decision register, as work items. Each line names the ga
 | ID | Question | Needed by |
 |---|---|---|
 | O-18 | Which licence | Before outside contributions |
+| O-22 | How batch sends fit the request-row design | Item 13 |
