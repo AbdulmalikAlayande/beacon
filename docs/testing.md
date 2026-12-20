@@ -1,7 +1,7 @@
 # Testing Beacon
 
 - Purpose: how Beacon is tested, how to run the tests on Windows, and the rules that keep tests honest.
-- Document status: Draft, last checked against the code on 2026-11-02
+- Document status: Draft, last checked against the code on 2026-12-20
 
 ## 1. Strategy
 
@@ -62,6 +62,7 @@ The first run takes several minutes, because Maven downloads dependencies and Do
 spring.flyway.enabled=true
 spring.flyway.locations=classpath:db/beacon
 spring.flyway.baseline-on-migrate=true
+spring.flyway.baseline-version=0
 spring.flyway.table=beacon_flyway_schema_history
 
 spring.datasource.url=jdbc:tc:postgresql:18-alpine:///testdb
@@ -87,7 +88,7 @@ See `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/dedup/Re
 ## 5. Test layout
 
 - **All of Beacon's own tests live in `beacon-core/src/test`.** `beacon-test` is a separate module for host applications' tests; Beacon's tests never go there.
-- Tests mirror the production packages: `config/`, `crypto/`, `dedup/`, `listener/`, `queue/`, `repository/`, `service/`, `template/`.
+- Tests mirror the production packages: `config/`, `crypto/`, `dedup/`, `entity/`, `listener/`, `queue/`, `repository/`, `resilience/`, `service/`, `template/`.
 - The Spring test slices find `BeaconCoreApplication` as their configuration root.
 
 **Which kind of test to write:**

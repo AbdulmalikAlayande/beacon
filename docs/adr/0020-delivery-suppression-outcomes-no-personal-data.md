@@ -41,5 +41,5 @@ Not built yet. What exists:
 - `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/port/SuppressionList.java`, `dto/SuppressionEntry.java`, `enums/SuppressionReason.java`
 - `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/enums/NotificationStatus.java` (`SENT`, `DELIVERED`, `FAILED`, `SUPPRESSED`)
 - `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/exception/SuppressionException.java`
-- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/queue/DatabaseNotificationQueue.java`: `enqueueDead` has an empty body.
+- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/queue/DatabaseNotificationQueue.java`: `enqueueDead` throws `UnsupportedOperationException`.
 - The `retry_count` and `available_at` columns in `notification_queue`, and `provider` and `failure_reason` in `notification_status` (`V1__init_beacon_schema.sql`).

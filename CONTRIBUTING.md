@@ -1,7 +1,7 @@
 # Contributing to Beacon
 
 - Purpose: how to contribute to Beacon: what to read, how to set up, how to work, and how to open a pull request.
-- Document status: Draft, last checked against the code on 2026-11-02
+- Document status: Draft, last checked against the code on 2026-12-20
 
 Thank you for helping. Beacon is a library that runs inside other people's applications, so its code is held to a high standard. This page is short on purpose; it links to the documents that explain the details.
 
