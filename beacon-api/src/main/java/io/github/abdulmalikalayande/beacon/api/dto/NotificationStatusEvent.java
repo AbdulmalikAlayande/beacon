@@ -10,10 +10,6 @@ import java.time.Instant;
  * internal status stream and consumed by the status tracker, which persists it
  * to the {@code notification_status} table.
  *
- * <p>This is distinct from the internal {@code NotificationRequestedEvent} (which
- * lives in beacon-core): this DTO is a public, channel-agnostic status-change
- * record that observers and dashboards can consume.
- *
  * @param notificationId the affected notification
  * @param status         the new status
  * @param provider       the provider involved, or {@code null} if not applicable

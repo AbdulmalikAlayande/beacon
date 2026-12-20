@@ -15,7 +15,7 @@ Beacon needs two different things from its database. Workers need a table of pen
 - **`notification_status`** (entity `NotificationStatusEntity`) is the permanent, append-mostly history of every notification per channel.
 - `notification_status` has `UNIQUE (idempotency_key, channel)`. The same key on a different channel is a legitimate fan-out; the same key on the same channel is a duplicate.
 - Polling uses a partial index: `idx_notification_queue_claim ON notification_queue (priority_rank, available_at) WHERE status = 'QUEUED'`. It replaced an index on `available_at` alone in V3, because claiming goes by priority (register D-146).
-- The listener writes the status record, not the queue: for each task it calls `notificationQueue.enqueue(task)` and then saves a `QUEUED` row to `notification_status`.
+- The expand step writes the status record, not the queue: for each task it calls `notificationQueue.enqueue(task)` and then saves a `QUEUED` row to `notification_status`.
 - The work table is called a "queue", not an "outbox", for clarity, and `DeliveryTaskEntity` mirrors the `DeliveryTask` DTO.
 
 ## Consequences
@@ -36,6 +36,6 @@ Beacon needs two different things from its database. Workers need a table of pen
 - `beacon-core/src/main/resources/db/beacon/V3__create_notification_request.sql` (`priority_rank`, `claim_id` and the claim index)
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/entity/DeliveryTaskEntity.java`
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/entity/NotificationStatusEntity.java`
-- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/listener/NotificationRequestedEventListener.java` (enqueue, then save the status row)
+- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/expansion/RequestExpander.java` (enqueue, then save the status row)
 - Not built yet: deleting queue rows when a task reaches a final state.
 - Not yet true: the V1 comment and one test class name still say "outbox" (register G-34).

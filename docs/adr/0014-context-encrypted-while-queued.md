@@ -16,7 +16,7 @@ The context map a host passes to `send()` fills the template placeholders, and i
   - the context is serialised as JSON before encryption;
   - the output is `Base64(IV + ciphertext)`;
   - a null context encrypts to null.
-- The context is encrypted once per notification and decrypted by the worker just before rendering. Under ADR 0010 it is encrypted in `send()` and stored encrypted in the request row; the expand step copies the ciphertext into each channel task.
+- The context is encrypted once per notification and decrypted by the worker just before rendering. It is encrypted in `send()` and stored encrypted in the request row; the expand step copies the ciphertext into each channel task.
 
 ## Consequences
 
@@ -32,7 +32,7 @@ The register records no rejected alternatives.
 
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/crypto/ContextEncryptor.java`
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/crypto/AesGcmContextEncryptor.java`
-- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/listener/NotificationRequestedEventListener.java` (encrypts once per event today)
-- Tests: `AesGcmContextEncryptorTest` (8 tests); `NotificationIngestionTransactionalTest.savedContext_isEncrypted_andDecryptsBack`.
+- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/service/NotificationServiceImplementation.java` (encrypts once, in `send`)
+- Tests: `AesGcmContextEncryptorTest` (8 tests); `SendTransactionTest.context_isStoredEncrypted`.
 - Not yet true: Jackson exceptions are not converted to `NotificationException`, and no additional authenticated data ties a ciphertext to its row (register G-32).
-- Not built yet: the key property, version byte, key ID and authenticated data (register D-149), decryption in the worker, and encryption in `send()` (ADR 0010).
+- Not built yet: the key property, version byte, key ID and authenticated data (register D-149), and decryption in the worker.

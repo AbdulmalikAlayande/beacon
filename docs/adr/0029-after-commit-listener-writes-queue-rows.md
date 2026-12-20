@@ -5,7 +5,7 @@
 - Register entries: D-050, D-051, D-052
 - Document status: Approved, last checked against the code on 2026-11-02
 
-**This is still what the code does** until ADR 0010 is built (item 6).
+**Removed from the code on 2026-12-20**, when ADR 0010 was built.
 
 ## Context
 
@@ -22,7 +22,7 @@ Beacon runs inside the host's transaction. If the host's transaction rolls back 
 ## Consequences
 
 - Nothing is queued when the host rolls back.
-- Because the queue rows are written after the host commits, a failure in the listener (the database blips, or the application restarts at that moment) loses the notification while its idempotency key stays claimed, so a retry is rejected for as long as the claim lasts (register G-17). Until ADR 0010 is built, "no missed sends" holds only from the moment the queue rows are committed.
+- Because the queue rows are written after the host commits, a failure in the listener (the database blips, or the application restarts at that moment) loses the notification while its idempotency key stays claimed, so a retry is rejected for as long as the claim lasts (register G-17). "No missed sends" held only from the moment the queue rows were committed.
 - Without a transaction, the listener runs inline inside `send()`, so its exceptions reach the caller.
 
 ## Alternatives rejected
@@ -39,7 +39,4 @@ Superseded by ADR 0010 on 2026-11-02, because this design cannot close G-17.
 
 ## In the code
 
-- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/service/NotificationServiceImplementation.java` (`send` publishes the event)
-- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/event/NotificationRequestedEvent.java`
-- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/listener/NotificationRequestedEventListener.java`
-- Tests: `NotificationIngestionTransactionalTest` (`hostTransactionCommits_tasksAreQueued`, `listenerWaitsForCommit_notForPublish`, `hostTransactionThrows_nothingIsQueued`, `hostTransactionMarkedRollbackOnly_nothingIsQueued`, `noTransaction_tasksAreQueuedImmediately`).
+Nothing is left of it. The event, the listener and their tests were removed on 2026-12-20.

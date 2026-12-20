@@ -33,5 +33,5 @@ Beacon's classes live in `io.github.abdulmalikalayande.beacon`. A host's compone
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/config/BeaconQueueConfig.java` (queue bean)
 - Not yet true:
   - Nothing checks `beacon.queue.type`. The duplicate queue bean that did was removed from `BeaconCoreConfig` (register G-02, fixed in #23).
-  - No configuration class registers the service, the listener, a dedup store, the encryptor, the type registry or a template engine (G-18).
+  - No configuration class registers the service, the expand step, the poller, a dedup store, the encryptor, the type registry or a template engine (G-18).
 - Not built yet: the starter's auto-configuration.

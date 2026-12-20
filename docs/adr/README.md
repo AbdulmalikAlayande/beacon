@@ -16,7 +16,7 @@ Each ADR records one decision: its context, what was decided, its consequences, 
 | [0007](0007-flyway-owns-the-schema.md) | Flyway owns the schema, with Beacon's own history table | Accepted | D-030, D-031 |
 | [0008](0008-two-tables-queue-and-status-history.md) | Two tables: a small work queue and a permanent status history | Accepted | D-032, D-033, D-034, D-058 |
 | [0009](0009-entity-rules.md) | Entities hold data only, with string enums, ID-only equality and IDs created in code | Accepted | D-035, D-036, D-037, D-038 |
-| [0010](0010-send-writes-request-row-transactional-outbox.md) | `send()` writes a request row in the host's transaction (transactional outbox) | Accepted (the table and expand step are built; `send()` is not switched yet) | D-065, D-053 |
+| [0010](0010-send-writes-request-row-transactional-outbox.md) | `send()` writes a request row in the host's transaction (transactional outbox) | Accepted | D-065, D-053 |
 | [0011](0011-notification-id-from-idempotency-key.md) | The notification ID is derived from the idempotency key, and a duplicate key throws | Accepted | D-054, D-055 |
 | [0012](0012-channel-resolution-and-unknown-users.md) | Channel resolution and unknown users | Accepted | D-056, D-057 |
 | [0013](0013-priorities-type-registry-quiet-hours.md) | Priorities, the default type registry, and quiet hours | Accepted | D-059, D-060, D-061, D-062, D-063 |
@@ -35,4 +35,4 @@ Each ADR records one decision: its context, what was decided, its consequences, 
 | [0026](0026-redis-setnx-worker-lock.md) | Redis `SETNX` lock per notification as the worker's guard | Superseded by 0018 | Register section 12, D-073 |
 | [0027](0027-render-before-queuing.md) | Rendering templates before queuing | Superseded by 0016 | Register section 12, D-081 |
 | [0028](0028-webhook-security-configurer-in-api.md) | `NotificationWebhookSecurityConfigurer` in `beacon-api` | Superseded by 0003 | Register section 12, D-015 |
-| [0029](0029-after-commit-listener-writes-queue-rows.md) | `send()` publishes an event and an after-commit listener writes the queue rows | Superseded by 0010 (still in the code) | D-050, D-051, D-052 |
+| [0029](0029-after-commit-listener-writes-queue-rows.md) | `send()` publishes an event and an after-commit listener writes the queue rows | Superseded by 0010 | D-050, D-051, D-052 |
