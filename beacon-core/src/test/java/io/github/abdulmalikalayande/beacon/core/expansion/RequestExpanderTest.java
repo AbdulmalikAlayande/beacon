@@ -78,7 +78,7 @@ class RequestExpanderTest {
 	void setUp() {
 		clearTables();
 		now = clock.instant();
-		expander = expanderUsing(new DatabaseNotificationQueue(clock, tasks));
+		expander = expanderUsing(new DatabaseNotificationQueue(clock, tasks, transactionManager));
 		when(resolver.resolve(anyString())).thenReturn(userWith(EMAIL, SMS, PUSH));
 	}
 
@@ -255,7 +255,7 @@ class RequestExpanderTest {
 	@Test
 	@DisplayName("if one channel cannot be queued, none is: no half-sent notification is left behind")
 	void failureHalfway_leavesNothingBehind() {
-		NotificationQueue realQueue = new DatabaseNotificationQueue(clock, tasks);
+		NotificationQueue realQueue = new DatabaseNotificationQueue(clock, tasks, transactionManager);
 		AtomicInteger calls = new AtomicInteger();
 		NotificationQueue failsOnTheSecondTask = new NotificationQueue() {
 			@Override

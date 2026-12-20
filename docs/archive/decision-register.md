@@ -362,18 +362,18 @@
 - **Why:** The caller already has the task and its ID. A thrown exception rolls back the listener's transaction; a boolean return could be ignored.
 
 ### D-093 Claiming belongs to the database queue, not the port
-- **Status:** Accepted, not yet in code.
+- **Status:** Accepted, in code (2026-12-20).
 - **Decision:** `claim(batchSize)` and `recoverStuck(timeout)` are methods of `DatabaseNotificationQueue`, not of `NotificationQueue`. What every queue shares on the way out is a small handler interface ("here is a task to deliver"), which the poller calls and the worker implements.
 - **Why:** Claiming is a database idea. Brokers push messages to consumers; they do not let you claim them.
 
 ### D-094 A claim is a short transaction
-- **Status:** Accepted, not yet in code.
+- **Status:** Accepted, in code (2026-12-20).
 - **Decision:** In one short transaction: select up to N ready rows (`status = 'QUEUED' AND available_at <= :now`) with `FOR UPDATE SKIP LOCKED`, set them to `PROCESSING` with `updated_at` from the Clock, commit, then hand them to the handler. `:now` comes from the Clock, never the database's `now()`.
 - **Why:** `SKIP LOCKED` lets several servers poll at once without waiting for each other or claiming the same row. Marking rows `PROCESSING` keeps them claimed after the lock is released, so no transaction stays open during a slow provider call.
 - **Rejected:** Holding the row lock until delivery finishes.
 
 ### D-095 Stuck tasks are recovered
-- **Status:** Accepted, not yet in code.
+- **Status:** Accepted, in code (2026-12-20).
 - **Decision:** Rows that have been `PROCESSING` for longer than a timeout (judged by `updated_at` and the Clock) go back to `QUEUED` with `retry_count + 1`.
 - **Why:** A server that dies after claiming would otherwise leave its tasks stuck forever. Counting the recovery lets the retry limit (item 9) stop a message that crashes the server every time.
 
@@ -683,12 +683,14 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 - **Why:** Success is already recorded in `notification_status`; for a failure the request row is the only record.
 
 ### D-146 Claim order
+- **Status:** Accepted, in code (2026-12-20).
 - **Decision:** By priority (HIGH, MEDIUM, LOW), then oldest `available_at` first. A numeric `priority_rank` column carries the order, with a matching partial index on the rows that are `QUEUED`.
 - **Why:** An OTP must not wait behind promotions. `priority` is stored as text and would sort HIGH, LOW, MEDIUM.
 - **How (V3):** PostgreSQL computes `priority_rank` from `priority` as a generated column, so the two cannot disagree. Request rows have one too, so an OTP does not wait behind promotions during expansion either. A request without a priority sorts with MEDIUM, because the type's priority is only known during expansion.
 - **Known limit:** LOW can wait for as long as higher priorities keep the queue full.
 
 ### D-147 Poller settings
+- **Status:** Accepted, partly in code (2026-12-20): claim IDs, `refreshClaim` and the stuck rule. The poller and the worker are not built yet.
 - **Decision:** Batch size 50, a tick every 2 seconds, stuck after 5 minutes (exactly 5 minutes counts as stuck), all configurable. It runs on a Spring `TaskScheduler` and can be stopped; it does not use `@Scheduled`.
 - **Who holds a task:** every claim writes a new random `claim_id` on the rows it takes, and recovery clears it. Each later write by the worker (the refresh below, success, retry, dead letter) applies only where the row is still `PROCESSING` with that `claim_id`. If no row matches, another server has taken the task and the worker drops it.
 - **Before each send,** the worker refreshes the task's `updated_at` under that rule, and sends only if the refresh matched a row.

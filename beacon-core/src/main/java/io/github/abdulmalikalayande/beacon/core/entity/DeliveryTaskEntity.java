@@ -49,6 +49,10 @@ public class DeliveryTaskEntity {
 	@Column(name = "retry_count", nullable = false)
 	private Integer retryCount = 0;
 
+	/** The claim that holds this row while it is PROCESSING, otherwise null. */
+	@Column(name = "claim_id")
+	private UUID claimId;
+
 	@Column(name = "available_at", nullable = false)
 	private Instant availableAt;
 
@@ -64,6 +68,14 @@ public class DeliveryTaskEntity {
 
 	public void setId(UUID id) {
 		this.id = id;
+	}
+
+	public UUID getClaimId() {
+		return claimId;
+	}
+
+	public void setClaimId(UUID claimId) {
+		this.claimId = claimId;
 	}
 
 	public UUID getNotificationId() {

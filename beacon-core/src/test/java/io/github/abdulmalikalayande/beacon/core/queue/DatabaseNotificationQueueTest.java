@@ -3,11 +3,10 @@ package io.github.abdulmalikalayande.beacon.core.queue;
 import io.github.abdulmalikalayande.beacon.api.dto.DeliveryTask;
 import io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel;
 import io.github.abdulmalikalayande.beacon.api.enums.NotificationPriority;
+import io.github.abdulmalikalayande.beacon.api.enums.NotificationStatus;
 import io.github.abdulmalikalayande.beacon.api.enums.NotificationType;
-import io.github.abdulmalikalayande.beacon.api.port.NotificationQueue;
 import io.github.abdulmalikalayande.beacon.core.config.BeaconCoreTestConfig;
 import io.github.abdulmalikalayande.beacon.core.config.BeaconQueueConfig;
-import io.github.abdulmalikalayande.beacon.core.repository.DeliveryTaskRepository;
 import io.github.abdulmalikalayande.beacon.core.util.TestEncryptionUtil;
 import jakarta.validation.ConstraintViolationException;
 import org.junit.jupiter.api.AfterEach;
@@ -20,16 +19,27 @@ import org.springframework.boot.validation.autoconfigure.ValidationAutoConfigura
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
 @DataJpaTest
@@ -38,12 +48,14 @@ import static org.junit.jupiter.api.Assertions.*;
 @TestPropertySource(locations = "classpath:application-test.properties")
 class DatabaseNotificationQueueTest {
 	
+	private static final Duration TIMEOUT = Duration.ofMinutes(5);
+	
 	@Autowired
 	Clock clock;
 	@Autowired
-	NotificationQueue queue;
+	DatabaseNotificationQueue queue;
 	@Autowired
-	private DeliveryTaskRepository deliveryTaskRepository;
+	private PlatformTransactionManager transactionManager;
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
 	
@@ -146,82 +158,92 @@ class DatabaseNotificationQueueTest {
 	@Test
 	@DisplayName("claims a QUEUED row whose available_at is in the past")
 	void claim_queuedRowInThePast_isClaimed() {
-		// WHAT: one ready row, claim, get it back.
-		// WHY: the most basic promise. Ready rows must come out.
+		UUID id = row().availableAt(now().minusSeconds(60)).save();
+		
+		assertThat(claimedIds(10)).containsExactly(id);
 	}
 	
 	@Test
 	@DisplayName("claims a row whose available_at is exactly now")
 	void claim_rowAvailableExactlyNow_isClaimed() {
-		// WHAT: available_at == clock.instant(), it must be claimed.
-		// WHY: our listener sets available_at to exactly "now". If the query
-		//      uses < instead of <=, every fresh message waits an extra tick.
+		UUID id = row().availableAt(now()).save();
+		
+		assertThat(claimedIds(10)).containsExactly(id);
 	}
 	
 	@Test
 	@DisplayName("does not claim a row whose available_at is in the future")
 	void claim_rowInTheFuture_isNotClaimed() {
-		// WHAT: available_at = clock + 1 second, claim, get nothing.
-		// WHY: future rows are quiet hours and retry backoff. Claiming them
-		//      early breaks both features.
-		// BONUS: this also proves the query uses the injected Clock, not the
-		//        database's now(). The fixed test clock is in the past compared
-		//        to the real date, so a query using now() would wrongly claim it.
-	}
-	
-	@Test
-	@DisplayName("does not claim rows that are already PROCESSING")
-	void claim_processingRow_isNotClaimed() {
-		// WHAT: a PROCESSING row is skipped.
-		// WHY: PROCESSING means someone is already delivering it. Claiming it
-		//      again means the user gets the message twice.
+		// The fixed test clock is behind the real date, so this also proves that "now" comes
+		// from the Clock: a query using the database's now() would claim the row.
+		row().availableAt(now().plusSeconds(1)).save();
+		
+		assertThat(queue.claim(10)).isEmpty();
 	}
 	
 	@Test
 	@DisplayName("only QUEUED rows are claimed, whatever other status a row has")
 	void claim_onlyQueuedStatusIsClaimed() {
-		// WHAT: rows with other statuses (FAILED, PROCESSING) are all skipped.
-		// WHY: later, failed rows will sit in this table (dead letters). They
-		//      must never be picked up by accident.
+		for (NotificationStatus status : NotificationStatus.values()) {
+			if (status != NotificationStatus.QUEUED) {
+				row().status(status).save();
+			}
+		}
+		UUID queued = row().save();
+		
+		assertThat(claimedIds(50)).containsExactly(queued);
 	}
 	
 	@Test
 	@DisplayName("claiming an empty queue returns an empty result, not an error")
 	void claim_emptyQueue_returnsEmpty() {
-		// WHAT: no rows, claim, get an empty list.
-		// WHY: the poller runs every few seconds, and most of the time there
-		//      is nothing to do. That must be boring, not an exception.
+		assertThat(queue.claim(10)).isEmpty();
 	}
 	
 	@Test
-	@DisplayName("never returns more rows than the batch size")
+	@DisplayName("never returns more rows than the batch size, and leaves the rest in the queue")
 	void claim_respectsBatchSize() {
-		// WHAT: 10 ready rows, batch size 3, get exactly 3.
-		// WHY: without a limit, one poller could grab 50,000 promo rows at once,
-		//      run out of memory, and starve the other servers.
+		saveRows(10);
+		
+		assertThat(queue.claim(3)).hasSize(3);
+		assertThat(countWithStatus("PROCESSING")).isEqualTo(3);
+		assertThat(countWithStatus("QUEUED")).isEqualTo(7);
 	}
 	
 	@Test
 	@DisplayName("returns everything ready when fewer rows exist than the batch size")
 	void claim_fewerRowsThanBatch_returnsAllReady() {
-		// WHAT: 2 ready rows, batch size 10, get 2.
-		// WHY: proves the batch size is a ceiling, not a requirement.
+		saveRows(2);
+		
+		assertThat(queue.claim(10)).hasSize(2);
 	}
 	
 	@Test
 	@DisplayName("a batch size of zero or less is rejected")
 	void claim_invalidBatchSize_rejected() {
-		// WHAT: batch 0 or -1 throws a clear exception.
-		// WHY: a bad config value should fail loudly at the first tick,
-		//      not quietly claim nothing forever.
+		assertThrows(IllegalArgumentException.class, () -> queue.claim(0));
+		assertThrows(IllegalArgumentException.class, () -> queue.claim(-1));
 	}
 	
 	@Test
-	@DisplayName("the oldest ready rows are claimed first")
+	@DisplayName("among equal priorities, the oldest ready rows are claimed first")
 	void claim_oldestAvailableFirst() {
-		// WHAT: rows with different available_at, batch size 1, oldest wins.
-		// WHY: fairness. Without ordering, an old message can wait forever
-		//      while newer ones keep jumping ahead.
+		UUID newest = row().availableAt(now().minusSeconds(10)).save();
+		UUID oldest = row().availableAt(now().minusSeconds(30)).save();
+		UUID middle = row().availableAt(now().minusSeconds(20)).save();
+		
+		assertThat(claimedIds(2)).containsExactly(oldest, middle);
+		assertThat(claimedIds(2)).containsExactly(newest);
+	}
+	
+	@Test
+	@DisplayName("HIGH is claimed before MEDIUM and LOW rows that have waited longer")
+	void claim_higherPriorityFirst_evenIfNewer() {
+		UUID low = row().priority(NotificationPriority.LOW).availableAt(now().minusSeconds(300)).save();
+		UUID medium = row().priority(NotificationPriority.MEDIUM).availableAt(now().minusSeconds(200)).save();
+		UUID high = row().priority(NotificationPriority.HIGH).availableAt(now()).save();
+		
+		assertThat(claimedIds(10)).containsExactly(high, medium, low);
 	}
 	
 	// ================================================================
@@ -229,43 +251,71 @@ class DatabaseNotificationQueueTest {
 	// ================================================================
 	
 	@Test
-	@DisplayName("claimed rows are PROCESSING in the database after the claim")
+	@DisplayName("claimed rows are PROCESSING in the database, under the claim ID that was returned")
 	void claim_marksRowsProcessing() {
-		// WHAT: claim, then read the row fresh from the db, status is PROCESSING.
-		// WHY: the lock disappears when the claim commits. PROCESSING is the
-		//      only thing that stops other pollers from grabbing the same row.
+		UUID id = row().save();
+		
+		ClaimedTask claimed = queue.claim(1).getFirst();
+		
+		assertThat(claimed.claimId()).isNotNull();
+		assertThat(stored(id)).containsEntry("status", "PROCESSING").containsEntry("claim_id", claimed.claimId());
 	}
 	
 	@Test
 	@DisplayName("claimed rows have updated_at set to the Clock's time")
 	void claim_setsUpdatedAtFromClock() {
-		// WHAT: after claim, updated_at == clock.instant().
-		// WHY: stuck-row recovery uses updated_at to decide "this has been
-		//      PROCESSING too long". If it isn't set, recovery can't work.
+		UUID id = row().updatedAt(now().minusSeconds(3600)).save();
+		
+		queue.claim(1);
+		
+		assertThat(stored(id)).containsEntry("updated_at", Timestamp.from(now()));
 	}
 	
 	@Test
 	@DisplayName("a row claimed once is not returned by the next claim")
 	void claim_sameRowNeverReturnedTwice() {
-		// WHAT: claim, claim again, second claim does not contain that row.
-		// WHY: the simplest proof of "no double sending", even with one server.
+		row().save();
+		
+		assertThat(queue.claim(10)).hasSize(1);
+		assertThat(queue.claim(10)).isEmpty();
 	}
 	
 	@Test
 	@DisplayName("the claimed task carries every field the worker will need")
 	void claim_returnedTaskHasAllFields() {
-		// WHAT: check id, notificationId, idempotencyKey, userId, channel, type,
-		//       priority, context, retryCount on what claim returns.
-		// WHY: the worker gets ONLY this object. If channel or userId is lost
-		//      here, the message goes nowhere.
+		// The clock's time has no more than microseconds, so the stored times come back unchanged.
+		DeliveryTask original = new DeliveryTask(UUID.randomUUID(), UUID.randomUUID(), "key-1", "user-1",
+				NotificationChannel.PUSH, NotificationType.PAYMENT_FAILED, NotificationPriority.LOW, "ciphertext", 2,
+				now().minusSeconds(90), now().minusSeconds(30));
+		queue.enqueue(original);
+		
+		assertThat(queue.claim(1).getFirst().task()).isEqualTo(original);
 	}
 	
 	@Test
 	@DisplayName("claiming does not change retry_count, available_at, or created_at")
 	void claim_doesNotChangeOtherFields() {
-		// WHAT: those three columns are the same before and after the claim.
-		// WHY: claiming is "I'm taking this", not a retry. Bumping retry_count
-		//      here would make healthy messages hit the retry limit early.
+		UUID id = row().retryCount(2).availableAt(now().minusSeconds(30)).save();
+		Map<String, Object> before = stored(id);
+		
+		assertThat(queue.claim(1)).hasSize(1);
+		
+		assertThat(stored(id)).containsEntry("retry_count", before.get("retry_count"))
+				.containsEntry("available_at", before.get("available_at"))
+				.containsEntry("created_at", before.get("created_at"));
+	}
+	
+	@Test
+	@DisplayName("a claim is committed at once: a surrounding transaction that rolls back does not undo it")
+	void claim_isItsOwnTransaction() {
+		UUID id = row().save();
+		
+		new TransactionTemplate(transactionManager).executeWithoutResult(surrounding -> {
+			queue.claim(1);
+			surrounding.setRollbackOnly();
+		});
+		
+		assertThat(stored(id)).containsEntry("status", "PROCESSING");
 	}
 	
 	// ================================================================
@@ -274,23 +324,62 @@ class DatabaseNotificationQueueTest {
 	
 	@Test
 	@DisplayName("many threads claiming at once: every row is claimed exactly once")
-	void concurrentClaims_everyRowClaimedExactlyOnce() {
-		// WHAT: insert 100 rows, 10 threads claim in a loop until empty.
-		//       Collect every claimed id. Expect 100 ids, no duplicates.
-		// WHY: this IS the reason for "FOR UPDATE SKIP LOCKED". Duplicates mean
-		//      double SMS. Missing ids mean lost messages. Both must be zero.
+	void concurrentClaims_everyRowClaimedExactlyOnce() throws InterruptedException {
+		int rows = 100;
+		int threads = 10;
+		saveRows(rows);
+		Queue<UUID> claimed = new ConcurrentLinkedQueue<>();
+		Queue<Exception> errors = new ConcurrentLinkedQueue<>();
+		CountDownLatch ready = new CountDownLatch(threads);
+		CountDownLatch start = new CountDownLatch(1);
+		CountDownLatch done = new CountDownLatch(threads);
+		
+		try (ExecutorService executor = Executors.newFixedThreadPool(threads)) {
+			for (int i = 0; i < threads; i++) {
+				executor.submit(() -> {
+					try {
+						ready.countDown();
+						start.await();
+						List<UUID> batch;
+						while (!(batch = claimedIds(3)).isEmpty()) {
+							claimed.addAll(batch);
+						}
+					} catch (Exception e) {
+						errors.add(e);
+					} finally {
+						done.countDown();
+					}
+				});
+			}
+			assertTrue(ready.await(10, TimeUnit.SECONDS), "threads were not ready in time");
+			start.countDown();
+			assertTrue(done.await(60, TimeUnit.SECONDS), "threads did not finish in time");
+		}
+		
+		assertThat(errors).isEmpty();
+		assertThat(claimed).hasSize(rows).doesNotHaveDuplicates();
+		assertThat(countWithStatus("PROCESSING")).isEqualTo(rows);
 	}
 	
 	@Test
 	@DisplayName("a claimer does not wait for rows another claimer has locked")
-	void concurrentClaims_lockedRowsAreSkippedNotWaitedFor() {
-		// WHAT: thread A opens a transaction, locks some rows, and HOLDS
-		//       (use a latch). Thread B claims and must return OTHER rows
-		//       quickly (put a short timeout on it).
-		// WHY: plain FOR UPDATE would still avoid duplicates, but B would sit
-		//      and wait for A. With 5 servers, they'd queue behind each other.
-		//      SKIP LOCKED is what lets them all work at the same time, and
-		//      only this test proves that part.
+	void concurrentClaims_lockedRowsAreSkippedNotWaitedFor() throws Exception {
+		UUID locked = row().priority(NotificationPriority.HIGH).save();
+		UUID free = row().priority(NotificationPriority.LOW).save();
+		
+		try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+			List<UUID> claimed = new TransactionTemplate(transactionManager).execute(otherServer -> {
+				jdbcTemplate.queryForList("SELECT id FROM notification_queue WHERE id = ? FOR UPDATE", locked);
+				try {
+					// The lock is held until this transaction ends, so a claim that waits for it times out here.
+					return executor.submit(() -> claimedIds(10)).get(20, TimeUnit.SECONDS);
+				} catch (Exception e) {
+					throw new IllegalStateException(e);
+				}
+			});
+			
+			assertThat(claimed).containsExactly(free);
+		}
 	}
 	
 	// ================================================================
@@ -298,57 +387,199 @@ class DatabaseNotificationQueueTest {
 	// ================================================================
 	
 	@Test
-	@DisplayName("a row PROCESSING for longer than the timeout goes back to QUEUED")
+	@DisplayName("a row PROCESSING for longer than the timeout goes back to QUEUED, with no claim")
 	void recover_staleProcessingRow_returnsToQueued() {
-		// WHAT: PROCESSING row with an old updated_at, run recovery, it's QUEUED.
-		// WHY: if a server crashes after claiming, those rows would be stuck
-		//      forever and never sent. This rescues them.
+		UUID id = processingSince(now().minus(TIMEOUT).minusSeconds(1));
+		
+		assertThat(queue.recoverStuck(TIMEOUT)).isEqualTo(1);
+		
+		assertThat(stored(id)).containsEntry("status", "QUEUED").containsEntry("claim_id", null);
 	}
 	
 	@Test
 	@DisplayName("a row PROCESSING for less than the timeout is left alone")
 	void recover_freshProcessingRow_untouched() {
-		// WHAT: PROCESSING row with a recent updated_at stays PROCESSING.
-		// WHY: that row is probably being delivered right now. Putting it back
-		//      would let a second server send it again.
+		UUID id = processingSince(now().minus(TIMEOUT).plusSeconds(1));
+		Map<String, Object> before = stored(id);
+		
+		assertThat(queue.recoverStuck(TIMEOUT)).isZero();
+		
+		assertThat(stored(id)).isEqualTo(before);
 	}
 	
 	@Test
-	@DisplayName("a row PROCESSING for exactly the timeout follows the rule you chose")
-	void recover_exactlyAtTimeout_followsTheChosenRule() {
-		// WHAT: pick "older than" or "older than or equal", and pin it.
-		// WHY: boundary bugs hide here. Decide once, test it, never argue again.
+	@DisplayName("a row PROCESSING for exactly the timeout counts as stuck")
+	void recover_exactlyAtTimeout_isRecovered() {
+		UUID id = processingSince(now().minus(TIMEOUT));
+		
+		assertThat(queue.recoverStuck(TIMEOUT)).isEqualTo(1);
+		
+		assertThat(stored(id)).containsEntry("status", "QUEUED");
 	}
 	
 	@Test
 	@DisplayName("a recovered row can be claimed again")
 	void recover_thenClaim_rowIsClaimable() {
-		// WHAT: recover, then claim, the row comes back out.
-		// WHY: recovery is only useful if the rescued row actually gets sent.
+		UUID id = processingSince(now().minus(TIMEOUT));
+		
+		queue.recoverStuck(TIMEOUT);
+		
+		assertThat(claimedIds(10)).containsExactly(id);
 	}
 	
 	@Test
-	@DisplayName("recovery adds one to retry_count")
+	@DisplayName("recovery adds one to retry_count, so a task that keeps crashing its server can be stopped")
 	void recover_incrementsRetryCount() {
-		// WHAT: retry_count goes from 0 to 1 after recovery.
-		// WHY: imagine a "poison" message that crashes the server every time.
-		//      Without counting, it loops forever, crashing servers all day.
-		//      Counting lets item 9's retry limit stop it.
+		UUID id = processingSince(now().minus(TIMEOUT));
+		
+		queue.recoverStuck(TIMEOUT);
+		
+		assertThat(stored(id)).containsEntry("retry_count", 1);
 	}
 	
 	@Test
 	@DisplayName("recovery sets updated_at to the Clock's time")
 	void recover_setsUpdatedAtFromClock() {
-		// WHAT: after recovery, updated_at == clock.instant().
-		// WHY: keeps the diary honest about when the row last changed.
+		UUID id = processingSince(now().minus(TIMEOUT));
+		
+		queue.recoverStuck(TIMEOUT);
+		
+		assertThat(stored(id)).containsEntry("updated_at", Timestamp.from(now()));
 	}
 	
 	@Test
-	@DisplayName("recovery does not touch QUEUED rows or rows with other statuses")
+	@DisplayName("recovery does not touch rows that are not PROCESSING, however old they are")
 	void recover_onlyTouchesStaleProcessingRows() {
-		// WHAT: QUEUED and FAILED rows are unchanged after recovery.
-		// WHY: recovery must be a scalpel, not a broom. Touching FAILED rows
-		//      would resurrect dead letters.
+		Instant longAgo = now().minus(Duration.ofDays(30));
+		for (NotificationStatus status : NotificationStatus.values()) {
+			if (status != NotificationStatus.PROCESSING) {
+				row().status(status).updatedAt(longAgo).save();
+			}
+		}
+		
+		assertThat(queue.recoverStuck(TIMEOUT)).isZero();
+		
+		assertThat(jdbcTemplate.queryForList("SELECT DISTINCT updated_at FROM notification_queue", Timestamp.class))
+				.containsExactly(Timestamp.from(longAgo));
 	}
 	
+	@Test
+	@DisplayName("a timeout of zero or less is rejected: it would take tasks away while they are being sent")
+	void recover_invalidTimeout_rejected() {
+		assertThrows(IllegalArgumentException.class, () -> queue.recoverStuck(Duration.ZERO));
+		assertThrows(IllegalArgumentException.class, () -> queue.recoverStuck(Duration.ofSeconds(-1)));
+	}
+	
+	// ================================================================
+	// 6. WHO HOLDS A TASK
+	// ================================================================
+	
+	@Test
+	@DisplayName("refreshing a claim that still holds restarts the stuck timeout")
+	void refresh_ownClaim_restartsTheTimeout() {
+		UUID id = row().save();
+		ClaimedTask claimed = queue.claim(1).getFirst();
+		setUpdatedAt(id, now().minus(TIMEOUT));
+		
+		assertThat(queue.refreshClaim(claimed)).isTrue();
+		
+		assertThat(stored(id)).containsEntry("updated_at", Timestamp.from(now()));
+		assertThat(queue.recoverStuck(TIMEOUT)).isZero();
+	}
+	
+	@Test
+	@DisplayName("a slow server that wakes up after its task was given to another one no longer holds it")
+	void refresh_afterAnotherServerTookTheTask_fails() {
+		UUID id = row().save();
+		ClaimedTask slowServer = queue.claim(1).getFirst();
+		setUpdatedAt(id, now().minus(TIMEOUT));
+		queue.recoverStuck(TIMEOUT);
+		ClaimedTask otherServer = queue.claim(1).getFirst();
+		
+		assertThat(otherServer.task().taskId()).isEqualTo(slowServer.task().taskId());
+		assertThat(queue.refreshClaim(slowServer)).isFalse();
+		assertThat(queue.refreshClaim(otherServer)).isTrue();
+	}
+	
+	@Test
+	@DisplayName("a claim no longer holds once its task is back in the queue, or gone")
+	void refresh_afterRecoveryOrDeletion_fails() {
+		UUID id = row().save();
+		ClaimedTask claimed = queue.claim(1).getFirst();
+		setUpdatedAt(id, now().minus(TIMEOUT));
+		queue.recoverStuck(TIMEOUT);
+		
+		assertThat(queue.refreshClaim(claimed)).isFalse();
+		
+		jdbcTemplate.update("DELETE FROM notification_queue");
+		assertThat(queue.refreshClaim(claimed)).isFalse();
+	}
+	
+	// ================================================================
+	// HELPERS
+	// ================================================================
+	
+	private Instant now() {
+		return clock.instant();
+	}
+	
+	private List<UUID> claimedIds(int batchSize) {
+		return queue.claim(batchSize).stream().map(claimed -> claimed.task().taskId()).toList();
+	}
+	
+	private Map<String, Object> stored(UUID id) {
+		return jdbcTemplate.queryForMap("SELECT * FROM notification_queue WHERE id = ?", id);
+	}
+	
+	private int countWithStatus(String status) {
+		Integer count = jdbcTemplate.queryForObject(
+				"SELECT COUNT(*) FROM notification_queue WHERE status = ?", Integer.class, status);
+		return count == null ? 0 : count;
+	}
+	
+	private void setUpdatedAt(UUID id, Instant updatedAt) {
+		jdbcTemplate.update("UPDATE notification_queue SET updated_at = ? WHERE id = ?", Timestamp.from(updatedAt), id);
+	}
+	
+	private void saveRows(int count) {
+		for (int i = 0; i < count; i++) {
+			row().save();
+		}
+	}
+	
+	private UUID processingSince(Instant updatedAt) {
+		UUID id = row().status(NotificationStatus.PROCESSING).updatedAt(updatedAt).save();
+		jdbcTemplate.update("UPDATE notification_queue SET claim_id = ? WHERE id = ?", UUID.randomUUID(), id);
+		return id;
+	}
+	
+	private Row row() {
+		return new Row();
+	}
+	
+	/** Writes raw rows, so these tests do not depend on the entity they exercise. */
+	private final class Row {
+		private NotificationStatus status = NotificationStatus.QUEUED;
+		private NotificationPriority priority = NotificationPriority.HIGH;
+		private int retryCount = 0;
+		private Instant availableAt = now();
+		private Instant updatedAt = now();
+		
+		Row status(NotificationStatus value) { status = value; return this; }
+		Row priority(NotificationPriority value) { priority = value; return this; }
+		Row retryCount(int value) { retryCount = value; return this; }
+		Row availableAt(Instant value) { availableAt = value; return this; }
+		Row updatedAt(Instant value) { updatedAt = value; return this; }
+		
+		UUID save() {
+			UUID id = UUID.randomUUID();
+			jdbcTemplate.update("""
+					INSERT INTO notification_queue (id, notification_id, idempotency_key, user_id, channel, type,
+					    priority, status, retry_count, available_at, created_at, updated_at)
+					VALUES (?, ?, ?, 'user-1', 'EMAIL', 'OTP', ?, ?, ?, ?, ?, ?)
+					""", id, UUID.randomUUID(), "key-" + id, priority.name(), status.name(), retryCount,
+					Timestamp.from(availableAt), Timestamp.from(now()), Timestamp.from(updatedAt));
+			return id;
+		}
+	}
 }
