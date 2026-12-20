@@ -10,7 +10,7 @@ import io.github.abdulmalikalayande.beacon.api.spi.UserPreferenceResolver;
 import io.github.abdulmalikalayande.beacon.core.entity.NotificationRequestEntity;
 import io.github.abdulmalikalayande.beacon.core.entity.NotificationStatusEntity;
 import io.github.abdulmalikalayande.beacon.core.entity.RequestStatus;
-import io.github.abdulmalikalayande.beacon.core.listener.QuietHoursPolicy;
+import io.github.abdulmalikalayande.beacon.core.schedule.QuietHoursPolicy;
 import io.github.abdulmalikalayande.beacon.core.repository.NotificationRequestRepository;
 import io.github.abdulmalikalayande.beacon.core.repository.NotificationStatusRepository;
 import io.github.abdulmalikalayande.beacon.core.resilience.RetryPolicy;

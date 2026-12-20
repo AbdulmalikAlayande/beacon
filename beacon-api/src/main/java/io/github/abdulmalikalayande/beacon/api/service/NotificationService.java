@@ -10,14 +10,18 @@ import jakarta.validation.constraints.NotNull;
  * The primary entry point hosts use to send notifications. This is the one
  * interface most host applications will interact with directly.
  *
- * <p><b>Transactional behavior:</b> when {@code send} is called inside an active
- * transaction, Beacon does not dispatch immediately. It defers queuing until the
- * host's transaction commits (via an after-commit hook), so a notification is
- * never sent for work that ultimately rolls back. Called outside a transaction,
- * it dispatches right away.
+ * <p><b>Transactions:</b> {@code send} saves the request in the caller's own
+ * transaction. If that commits, the notification is accepted for good, even if
+ * the application stops right afterwards. If it rolls back, there is no
+ * notification. Without a transaction, the request is saved at once.
+ *
+ * <p>A {@code DuplicateNotificationException} can be caught, and the transaction
+ * can still be committed. After a database error it cannot: the commit then fails.
+ * {@code send} does not work in a read-only transaction.
  *
  * <p><b>Idempotency:</b> each request carries a host-supplied key. Submitting the
  * same key twice results in the duplicate being rejected, not delivered twice.
+ * Never reuse a key for another event.
  *
  * <p>Implemented by beacon-core. Hosts never implement this.
  */
