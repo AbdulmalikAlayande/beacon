@@ -588,7 +588,9 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 
 - **G-36** The root `pom.xml` sets `maven-compiler-plugin` to `<source>6</source><target>6</target>` (lines 66-67). The parent's `release=21` overrides it today, but it contradicts Java 21. **Fixed** (2026-12-20).
 - **G-37** Only `beacon-core` inherits the root POM; the other three modules use `spring-boot-starter-parent` directly. The starter does not depend on `beacon-core`, and `beacon-test` depends on no Beacon module. See D-010. **Fixed** (2026-12-20).
-- **G-38** The root `mvnw` and `mvnw.cmd` contain unfilled `@@project.version@@` placeholders (`mvnw:22`, `:223`, `:225`; `mvnw.cmd:21`, `:122`, `:136`), and the wrapper jar they fall back on is gitignored (`.gitignore:3`). Not tested on a fresh clone. **Fixed** (2026-12-20).
+- **G-38** The root `mvnw` and `mvnw.cmd` contain unfilled `- **O-18** Which licence does Beacon use? The `LICENSE` file is GPL-3.0; the old README said Apache License 2.0 (G-51).
+- **O-22** How does a batch request (D-110) fit the request-row design of D-065? Deferred to item 13 (D-155), so it stays open until then.project.version- **O-18** Which licence does Beacon use? The `LICENSE` file is GPL-3.0; the old README said Apache License 2.0 (G-51).
+- **O-22** How does a batch request (D-110) fit the request-row design of D-065? Deferred to item 13 (D-155), so it stays open until then.` placeholders (`mvnw:22`, `:223`, `:225`; `mvnw.cmd:21`, `:122`, `:136`), and the wrapper jar they fall back on is gitignored (`.gitignore:3`). Not tested on a fresh clone. **Fixed** (2026-12-20).
 - **G-39** Testcontainers is pinned to 1.21.4 (`beacon-core/pom.xml:83`, `:94`) while the comment at line 79 says "Testcontainers 2.x". **Fixed** (2026-12-20).
 - **G-40** `beacon-core/src/main/resources/application.properties` (`spring.application.name`, `spring.jpa.hibernate.ddl-auto=validate`) would land on every host's classpath. Covered by D-018. **Fixed** (2026-12-20).
 - **G-41** `beacon-core/pom.xml` hard-codes the `beacon-api` version (`0.0.1-SNAPSHOT`) instead of `${project.version}`. **Fixed** (2026-12-20).
@@ -637,13 +639,13 @@ Section 15 has each decision in full. All are decided; none is built yet unless 
 - **O-19** Retrying a failing expansion. **Resolved:** D-142.
 - **O-20** Unknown users. **Resolved:** D-143.
 - **O-21** Expanded request rows. **Resolved:** D-145.
-- **O-22** Batch sends and the request row. **Deferred** to item 13 (D-155).
 - **O-23** Retry limit and backoff. **Resolved:** D-144.
 - **O-24** Checking quiet hours again before sending. **Resolved:** D-157.
 
 ### 14.3 Still open
 
 - **O-18** Which licence does Beacon use? The `LICENSE` file is GPL-3.0; the old README said Apache License 2.0 (G-51).
+- **O-22** How does a batch request (D-110) fit the request-row design of D-065? Deferred to item 13 (D-155), so it stays open until then.
 
 ---
 
