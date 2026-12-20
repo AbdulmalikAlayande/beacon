@@ -40,10 +40,9 @@
 - **Rejected:** Requiring Redis or a message broker out of the box.
 
 ### D-005 Platform requirements
-- **Status:** Accepted, in code (the README still states the old range, see G-14).
+- **Status:** Accepted, in code.
 - **Decision:** Java 21, PostgreSQL 14+ (needed for `FOR UPDATE SKIP LOCKED` in the default queue), Spring Boot 4.0.x.
 - **Why 4.0.x:** The build uses Spring Boot 4.0.6, and the code depends on Jackson 3 (`tools.jackson`, used by `AesGcmContextEncryptor`) and Hibernate 7, so Spring Boot 3.x cannot work. Decided 2026-11-02 (was O-09).
-- **Conflict:** The README says "Spring Boot 3.2+" (G-14).
 
 ---
 
@@ -560,7 +559,7 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 - **G-11** `beacon-core` depends on `spring-boot-starter-webmvc`, which drags a web stack into every host. Resolution decided in D-019. **Fixed** (2026-12-20).
 - **G-12** Every module (all four) contains a Spring Initializr `@SpringBootApplication` class, an `application.properties`, `HELP.md` and `spring-boot-maven-plugin`. Resolution decided in D-018. **Fixed** (2026-12-20).
 - **G-13** `AdvancedTemplateEngine` is an empty stub. Decided: delete it (D-080). **Fixed** (2026-12-20): deleted.
-- **G-14** README states Spring Boot 3.2+; the build uses 4.0.6. *Still open.* Documentation gap, not a code finding: fixed by the README rewrite in Phase 3 of the documentation rebuild.
+- **G-14** The README stated Spring Boot 3.2+; the build uses 4.0.6. **Fixed** (2026-12-20), together with its other false claims: a separate Beacon database, what MEDIUM means, and unbuilt features shown as working.
 - **G-15** `deduplication_store` has no cleanup. *Still open* (O-07, now D-154).
 - **G-16** The listener class still carries a `//todo: To implement tests for this class.` comment, although `NotificationIngestionTransactionalTest` now covers it. **Fixed** (2026-12-19): the comment was removed.
 
