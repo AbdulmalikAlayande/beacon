@@ -547,7 +547,7 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 
 - **G-01** `beacon-api` depends on Spring: the POM pulls `spring-boot-starter` and `hibernate-validator`, `BeaconApiApplication` exists, and `NotificationQueue` imports Spring's `@Validated` (never applied). Breaks D-011. **Fixed** (2026-12-20).
 - **G-02** The queue bean placement breaks D-097. `BeaconQueueConfig` was in `src/main`, but `BeaconCoreConfig.java:29-34` still declared the same bean, so there were two `databaseNotificationQueue` definitions and only one checked `beacon.queue.type`. **Fixed** (2026-11-02): the method was removed from `BeaconCoreConfig`; see D-097 for the `beacon.queue.type` condition that went with it.
-- **G-03** `DatabaseNotificationQueueTest` never clears `notification_queue`, so the row count in "several tasks" depends on test order. *Still open:* `tearDown` is empty (line 55).
+- **G-03** `DatabaseNotificationQueueTest` never clears `notification_queue`, so the row count in "several tasks" depends on test order. **Fixed** (2026-12-20): the table is cleared before and after each test.
 - **G-04** A request without priority fails after commit (D-059 not applied). **Fixed** (listener `resolvePriority`).
 - **G-05** `encryptContext` returns `null`, so the context never reaches the worker (D-064 not applied). **Fixed** (`AesGcmContextEncryptor`, listener line 67). The key is not wired yet (O-06, now D-149).
 - **G-06** Quiet hours are not applied (D-061 not applied). **Fixed** (`QuietHoursPolicy`).
@@ -678,6 +678,7 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 ### D-146 Claim order
 - **Decision:** By priority (HIGH, MEDIUM, LOW), then oldest `available_at` first. A numeric `priority_rank` column carries the order, with a matching partial index on the rows that are `QUEUED`.
 - **Why:** An OTP must not wait behind promotions. `priority` is stored as text and would sort HIGH, LOW, MEDIUM.
+- **How (V3):** PostgreSQL computes `priority_rank` from `priority` as a generated column, so the two cannot disagree. Request rows have one too, so an OTP does not wait behind promotions during expansion either. A request without a priority sorts with MEDIUM, because the type's priority is only known during expansion.
 - **Known limit:** LOW can wait for as long as higher priorities keep the queue full.
 
 ### D-147 Poller settings

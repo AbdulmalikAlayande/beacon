@@ -49,11 +49,17 @@ class DatabaseNotificationQueueTest {
 	
 	@BeforeEach
 	void setUp() {
+		clearQueue();
 	}
 	
 	@AfterEach
 	void tearDown() {
+		clearQueue();
+	}
 	
+	/** These tests really commit, so rows would otherwise leak into other tests. */
+	private void clearQueue() {
+		jdbcTemplate.update("DELETE FROM notification_queue");
 	}
 	
 	/**
