@@ -22,7 +22,7 @@ The same trigger can reach `send()` twice: a billing service fires the same webh
 
 ## Consequences
 
-- Two simultaneous requests with the same key can never both pass.
+- Two simultaneous requests with the same key can never both pass in the JDBC and Redis stores. In the in-memory store they can when it is full, because it evicts a key to make room.
 - A duplicate raises no database error, so the host can catch `DuplicateNotificationException` and still commit its transaction. The exception is a host transaction at `REPEATABLE READ` or stricter: if another transaction claimed the key after the host's transaction took its snapshot, PostgreSQL reports a serialization failure, and the host must retry its transaction as it would for any other.
 - Only the JDBC store gives a correct retry after a host rollback. A host that chooses the in-memory or Redis store accepts that limitation.
 - Nothing yet deletes old rows from `deduplication_store`, so it grows forever. Rows older than 30 days will be deleted by the poller tick (register D-154, not built yet).
@@ -42,7 +42,7 @@ The same trigger can reach `send()` twice: a billing service fires the same webh
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/dedup/DefaultDeduplicationStore.java`
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/dedup/JdbcDeduplicationStore.java`
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/dedup/RedisDeduplicationStore.java`
-- `beacon-core/src/main/resources/db/migration/beacon/V2__create_deduplication_store.sql`
+- `beacon-core/src/main/resources/db/beacon/V2__create_deduplication_store.sql`
 - Tests: `DefaultDeduplicationStoreTest`, `JdbcDeduplicationStoreTest`, `RedisDeduplicationStoreTest` (each with a 20-thread same-key race); `JdbcDeduplicationStoreTest.duplicateInsideHostTransaction_hostCanCatchItAndStillCommit`; `NotificationIngestionTransactionalTest.rolledBackSend_releasesDedupClaim_retrySucceeds`.
 - Not yet true:
   - The in-memory store enforces its retention only when full, and `isSeen` ignores expiry (register G-21).
