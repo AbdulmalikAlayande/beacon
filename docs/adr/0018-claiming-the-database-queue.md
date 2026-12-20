@@ -19,7 +19,8 @@ Hosts run several instances of their application. Each instance polls Beacon's t
   4. then hand them to the handler.
 
   `:now` comes from the Clock, never from the database's `now()`.
-- **Stuck rows are recovered.** Rows that have been `PROCESSING` for longer than a timeout (judged by `updated_at` and the Clock) go back to `QUEUED` with `retry_count + 1`.
+- **Stuck rows are recovered.** Rows that have been `PROCESSING` for longer than a timeout (judged by `updated_at` and the Clock) go back to `QUEUED` with `retry_count + 1` and no `claim_id`. An expired timeout does not prove the first worker has stopped, only that it is late; the claim ID below is what stops a late worker from acting.
+- **A worker proves it still holds a task** before every send and every later write: the write applies only where the row is still `PROCESSING` with its own `claim_id`. If no row matches, it drops the task.
 - **Each poller tick runs three steps, in this order, each in its own short transaction:**
   1. recover stuck rows;
   2. expand request rows (ADR 0010): each request is locked with `FOR UPDATE SKIP LOCKED`, expanded into channel tasks and status rows, and deleted in **one** transaction, so the lock is held until the expansion commits and no other server can expand the same request; a failed expansion is retried;
@@ -30,6 +31,7 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 ## Consequences
 
 - Several application instances can poll at once without waiting for each other or claiming the same row.
+- Delivery is **at least once**. Beacon prevents duplicate requests and keeps two workers off one task, but it cannot rule out a second send after a crash at the wrong moment (below). Providers are not required to be idempotent.
 - No transaction stays open during a slow provider call; the `PROCESSING` status keeps a row claimed after its lock is released.
 - A server that dies after claiming leaves its tasks `PROCESSING` only until the timeout. Counting each recovery in `retry_count` lets the retry limit (item 9) stop a task that crashes the server every time.
 - Because expansion runs before claiming, a request expanded in a tick can be claimed in the same tick, so an OTP is not delayed by an extra poll interval. A busy tick spends time expanding before it delivers anything; that is acceptable at Beacon's scale, and the batch size limits it.
@@ -37,7 +39,7 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - Decided 2026-12-20 (register D-144, D-146, D-147):
   - claim order is priority, then oldest first, using a numeric `priority_rank` column with a matching partial index; LOW can wait while higher priorities fill the queue;
   - batch size 50, a tick every 2 seconds, stuck at 5 minutes or more, all configurable, run by a stoppable Spring `TaskScheduler`;
-  - every claim writes a new random `claim_id`; before each send, and for every later write, the worker checks that the row is still `PROCESSING` with its own `claim_id`, and drops the task if it is not, so two servers never send the same claimed task;
+  - every claim writes a new random `claim_id`; just before each send the worker refreshes `updated_at` where the row is still `PROCESSING` with its own `claim_id`, and sends only if a row matched. The refresh restarts the stuck timeout, so a task that waited in its batch is not recovered during a short provider call;
   - provider calls time out well before the stuck timeout, so a task is not recovered while it is being sent;
   - a crash between the provider accepting a message and Beacon recording it can still cause a second send.
 
@@ -46,7 +48,7 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - **Claiming on the `NotificationQueue` port.** Rejected because claiming is a database idea; brokers push messages instead.
 - **Holding the row lock until delivery finishes.** Rejected because a transaction would stay open during a slow provider call.
 - **Letting an exception escape the poller's tick.** Rejected because, in Java, an exception that escapes a scheduled task cancels that schedule silently and permanently.
-- **A Redis `SETNX` lock per notification as the worker's guard.** Superseded by this decision, because `SKIP LOCKED` and the `PROCESSING` status already guarantee that only one worker holds a task (ADR 0026).
+- **A Redis `SETNX` lock per notification as the worker's guard.** Superseded by this decision, because `SKIP LOCKED`, the `PROCESSING` status and the claim ID do that job without extra infrastructure (ADR 0026).
 
 ## In the code
 

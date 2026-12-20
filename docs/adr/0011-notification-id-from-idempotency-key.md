@@ -19,6 +19,7 @@
 - `send()` can return the ID before anything is written.
 - All channel tasks and status rows of one notification carry the same `notification_id`.
 - A host that retries with the same key gets an exception it must handle, not a silent success.
+- A key must never be reused for a different event, even long after the first: it would give the same ID, and the request would be rejected (register D-141).
 
 ## Alternatives rejected
 

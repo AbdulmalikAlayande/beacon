@@ -19,7 +19,7 @@ Delivery would have relied on a second locking mechanism for a guarantee the dat
 
 ## Alternatives rejected
 
-Superseded by claiming rows with `FOR UPDATE SKIP LOCKED` and marking them `PROCESSING` (ADR 0018). Those two already guarantee that only one worker holds a task, with no extra infrastructure.
+Superseded by claiming rows with `FOR UPDATE SKIP LOCKED`, marking them `PROCESSING` and giving each claim an ID (ADR 0018). Together they let only the current holder act on a task, with no extra infrastructure.
 
 ## In the code
 

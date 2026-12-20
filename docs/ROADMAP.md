@@ -1,7 +1,7 @@
 # Beacon roadmap
 
 - Purpose: the single place that records what is built, what is next, which code findings are open, and which decisions are still open.
-- Document status: Draft, circuit breaker, G-02 and G-42 rechecked on 2026-12-18; everything else last checked against the code on 2026-11-02
+- Document status: Draft, last checked against the code on 2026-12-20
 
 ## How to read this file
 
@@ -22,7 +22,7 @@ Design decisions are in [`docs/adr/`](adr/README.md). Gap (G-xx) and open-questi
 
 - [x] `V1__init_beacon_schema.sql`: `notification_queue` and `notification_status`
 - [x] `DeliveryTaskEntity` and `NotificationStatusEntity`, with their repositories
-- [x] `UNIQUE (idempotency_key, channel)` and the partial poll index
+- [x] `UNIQUE (idempotency_key, channel)` and the partial claim index
 - [x] Beacon's own Flyway history table in tests (`beacon_flyway_schema_history`)
 - [ ] Beacon's own Flyway instance in the starter (item 10)
 
@@ -55,9 +55,9 @@ Decisions: [ADR 0010](adr/0010-send-writes-request-row-transactional-outbox.md),
 - [x] `DatabaseNotificationQueue.enqueue`
 - [x] Migration V3: `notification_request`, plus `priority_rank` and its index, `claim_id`, and `provider_message_id`
 - [ ] `send()` inserts the request row in the host's transaction; no event, no listener
-- [ ] The expand step: claim request rows with `SKIP LOCKED`, then expand each into channel tasks and status rows in one transaction with marking it expanded
-- [ ] Claim tasks: `claim(batchSize)` with `SKIP LOCKED`, setting `PROCESSING`
-- [ ] Stuck-row recovery: `recoverStuck(timeout)`
+- [ ] The expand step: lock a request row with `SKIP LOCKED`, expand it into channel tasks and status rows, and delete it, all in one transaction
+- [ ] Claim tasks: `claim(batchSize)` with `SKIP LOCKED`, setting `PROCESSING` and a new `claim_id`
+- [ ] Stuck-row recovery: `recoverStuck(timeout)`, clearing `claim_id`
 - [ ] The queue poller: each tick recovers, expands, then claims, and never lets an exception escape
 - [ ] Rework the ingestion tests for the request table (most of `NotificationIngestionTransactionalTest`; rewrite `listenerWaitsForCommit_notForPublish` and `noTransaction_tasksAreQueuedImmediately`)
 - [ ] Fill in the stub tests in `DatabaseNotificationQueueTest` (24) and `OutboxPollerTest` (8)
@@ -76,7 +76,7 @@ Decision: [ADR 0019](adr/0019-providers-classification-rate-limits-circuit-break
 
 Decisions: [ADR 0016](adr/0016-simple-template-engine-render-at-worker.md), [ADR 0019](adr/0019-providers-classification-rate-limits-circuit-breakers.md), [ADR 0020](adr/0020-delivery-suppression-outcomes-no-personal-data.md).
 
-- [ ] The delivery handler, called by the queue poller
+- [ ] The delivery handler, called by the queue poller; refreshes its claim just before each send (register D-147)
 - [ ] Decrypt the context, look up the user again, render the template
 - [ ] Check quiet hours again before sending a LOW task (register D-157)
 - [ ] Suppression check before sending (`SuppressionList` implementation)
@@ -97,7 +97,7 @@ Decision: [ADR 0020](adr/0020-delivery-suppression-outcomes-no-personal-data.md)
 
 ## After item 9 (proposed order, not final)
 
-- **Item 10. Starter auto-configuration and wiring** (the first usable version): every bean registered with `@Bean` and conditions ([ADR 0005](adr/0005-beans-registered-with-bean-never-component.md)); the default dedup store and its property; the encryption key property (register D-149); Beacon's own Flyway instance ([ADR 0007](adr/0007-flyway-owns-the-schema.md)).
+- **Item 10. Starter auto-configuration and wiring** (the first usable version): every bean registered with `@Bean` and conditions ([ADR 0005](adr/0005-beans-registered-with-bean-never-component.md)); the default dedup store and its property; the encryption key property (register D-149); Beacon's own Flyway instance, with `baselineVersion=0` ([ADR 0007](adr/0007-flyway-owns-the-schema.md)).
 - **Item 11. Webhooks** with delivery status and automatic suppression ([ADR 0021](adr/0021-webhooks-hmac-and-daily-reconciliation.md)).
 - **Item 12. `getStatus`.**
 - **Item 13. Batch sends** ([ADR 0022](adr/0022-batch-sends.md)).
@@ -111,7 +111,7 @@ Monthly partitioning of `notification_status`, monitoring and alerting, and a de
 
 ## Code findings
 
-Every open gap from the decision register, as work items. Each line names the gap; the register has the full description and evidence.
+Every gap from the decision register, as work items; a ticked box is fixed. Each line names the gap; the register has the full description and evidence.
 
 ### Production code and schema
 

@@ -56,5 +56,4 @@ The register records no rejected alternatives. The old README described MEDIUM a
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/listener/NotificationRequestedEventListener.java` (`resolvePriority`, `createDeliveryTask`)
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/defaults/DefaultNotificationTypeRegistry.java`
 - Tests: `QuietHoursPolicyTest` (14 tests); in `NotificationIngestionTransactionalTest`, `missingPriority_isResolvedFromTypeRegistry`, `lowPriorityInsideQuietHours_isHeldUntilWindowEnds`, `highPriorityInsideQuietHours_isAvailableNow`.
-- Not yet true: the `NotificationType.PAYMENT_RECEIPT` Javadoc says "High priority" (register G-33).
 - Not built yet: `requestedAt` on the request row (ADR 0010). Today the listener reads the Clock instead.
