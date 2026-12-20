@@ -78,6 +78,7 @@ Decisions: [ADR 0016](adr/0016-simple-template-engine-render-at-worker.md), [ADR
 
 - [ ] The delivery handler, called by the queue poller
 - [ ] Decrypt the context, look up the user again, render the template
+- [ ] Check quiet hours again before sending a LOW task (register D-157)
 - [ ] Suppression check before sending (`SuppressionList` implementation)
 - [ ] Outbound rate limiter (token bucket per provider)
 - [x] Circuit breaker per provider (`DefaultProviderCircuitBreaker`, #21)
@@ -172,4 +173,3 @@ Every open gap from the decision register, as work items. Each line names the ga
 | ID | Question | Needed by |
 |---|---|---|
 | O-18 | Which licence | Before outside contributions |
-| O-24 | Check quiet hours again just before sending a LOW task | Item 8 |

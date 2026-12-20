@@ -639,11 +639,11 @@ Section 15 has each decision in full. All are decided; none is built yet unless 
 - **O-21** Expanded request rows. **Resolved:** D-145.
 - **O-22** Batch sends and the request row. **Deferred** to item 13 (D-155).
 - **O-23** Retry limit and backoff. **Resolved:** D-144.
+- **O-24** Checking quiet hours again before sending. **Resolved:** D-157.
 
 ### 14.3 Still open
 
 - **O-18** Which licence does Beacon use? The `LICENSE` file is GPL-3.0; the old README said Apache License 2.0 (G-51).
-- **O-24** A LOW task can go out during quiet hours if it was requested just before they start and is delivered after. Quiet hours are measured from `requestedAt` only (D-065). Should the worker check them again just before sending?
 
 ---
 
@@ -722,3 +722,8 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 - **Status:** Accepted, in code (2026-12-20).
 - **Decision:** A task held by quiet hours or a schedule is `QUEUED`; `available_at` says when it goes out. `DELAYED` is removed from `NotificationStatus`. `CREATED` appears only in the `send()` response.
 - **Why:** A second status would have to be kept in step with `available_at`.
+
+### D-157 The worker checks quiet hours again before sending
+- **Status:** Accepted, not yet in code (item 8).
+- **Decision:** Just before sending a LOW task, the worker checks the user's quiet hours against the Clock's current time. Inside them, the task goes back to `QUEUED` with `available_at` at the end of the window. This does not count as an attempt. HIGH and MEDIUM are not checked.
+- **Why:** Quiet hours are first worked out from `requestedAt` (D-065). A LOW task requested just before they start, or delayed by a backlog or a retry, could otherwise go out during them. The worker looks the user up again at that point anyway (D-106).

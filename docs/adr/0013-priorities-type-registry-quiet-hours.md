@@ -39,6 +39,7 @@ Not every notification is equally urgent. An OTP has to arrive now; a promotion 
 
 ## Consequences
 
+- The worker checks quiet hours again just before sending a LOW task, because a backlog or a retry can push it into the window (register D-157, not built yet).
 - A request without priority always gets one, so it cannot fail on the `NOT NULL` column.
 - Quiet hours never drop a notification; they only delay it.
 - A bad timezone from the host never stops a send.
