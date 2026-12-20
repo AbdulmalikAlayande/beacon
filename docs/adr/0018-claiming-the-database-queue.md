@@ -14,7 +14,7 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - **Claiming belongs to the database queue, not the port.** `claim(batchSize)` and `recoverStuck(timeout)` are methods of `DatabaseNotificationQueue`, not of `NotificationQueue`. What every queue shares on the way out is a small handler interface ("here is a task to deliver"), which the queue poller calls and the worker implements. This document calls it "the delivery handler"; its name is chosen when it is built.
 - **A claim is a short transaction.** In one short transaction:
   1. select up to N ready rows (`status = 'QUEUED' AND available_at <= :now`) with `FOR UPDATE SKIP LOCKED`;
-  2. set them to `PROCESSING`, with `updated_at` from the Clock;
+  2. set them to `PROCESSING`, with a new `claim_id` and with `updated_at` from the Clock;
   3. commit;
   4. then hand them to the handler.
 
@@ -37,7 +37,8 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - Decided 2026-12-20 (register D-144, D-146, D-147):
   - claim order is priority, then oldest first, using a numeric `priority_rank` column with a matching partial index; LOW can wait while higher priorities fill the queue;
   - batch size 50, a tick every 2 seconds, stuck at 5 minutes or more, all configurable, run by a stoppable Spring `TaskScheduler`;
-  - before each send the worker refreshes the task's claim, and skips the task if another server has taken it, so a slow batch is not sent twice;
+  - every claim writes a new random `claim_id`; before each send, and for every later write, the worker checks that the row is still `PROCESSING` with its own `claim_id`, and drops the task if it is not, so two servers never send the same claimed task;
+  - provider calls time out well before the stuck timeout, so a task is not recovered while it is being sent;
   - a crash between the provider accepting a message and Beacon recording it can still cause a second send.
 
 ## Alternatives rejected
