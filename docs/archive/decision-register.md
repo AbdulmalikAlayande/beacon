@@ -378,11 +378,11 @@
 - **Why:** A server that dies after claiming would otherwise leave its tasks stuck forever. Counting the recovery lets the retry limit (item 9) stop a message that crashes the server every time.
 
 ### D-096 The poller never dies
-- **Status:** Accepted, not yet in code.
-- **Decision:** `OutboxPoller.tick()` recovers stuck rows, claims a batch and hands each task to the handler. One task failing does not stop the others, and no exception escapes `tick()`. The poller can be stopped, and stops claiming once stopped.
+- **Status:** Accepted, in code as `QueuePoller` (2026-12-20).
+- **Decision:** Each round of `QueuePoller` recovers stuck rows, expands requests, claims tasks and hands each task to the handler. One task failing does not stop the others, and no exception escapes a round. The poller can be stopped, and stops claiming once stopped.
 - **Tick order (2026-11-02, with D-065):** recover stuck rows, expand request rows, then claim tasks, each step in its own short transaction, so a request expanded in a tick can be claimed in the same tick. The handler interface stays unnamed until it is built; documents call it "the delivery handler".
 - **Why:** In Java, an exception that escapes a scheduled task cancels that schedule silently and permanently.
-- **Naming (2026-11-02):** Documents call this component the "queue poller" in prose. The class name is decided when it is built; `OutboxPoller` is only the name used by the test scaffold. The "outbox" wording in V1's comment and in test class names contradicts D-032's naming (G-34).
+- **Naming (2026-11-02):** Documents call this component the "queue poller" in prose. The class is `QueuePoller` (2026-12-20). The "outbox" wording in V1's comment and in test class names contradicts D-032's naming (G-34).
 
 ### D-097 Where the queue bean is registered
 - **Status:** Accepted, in code (G-02 fixed on 2026-11-02).
@@ -582,7 +582,7 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 - **G-31** No CHECK constraints on the enum columns (`status`, `channel`, `type`, `priority`, `provider`) in either table.
 - **G-32** `AesGcmContextEncryptor` does not convert Jackson exceptions from `writeValueAsBytes` and `readValue` to `NotificationException`, and binds no additional authenticated data, so a ciphertext copied to another row still decrypts. See D-064.
 - **G-33** The `NotificationType.PAYMENT_RECEIPT` Javadoc says "High priority"; the registry maps it to MEDIUM (D-063). **Fixed** (2026-12-20).
-- **G-34** The V1 migration comment calls `notification_queue` a "Transactional Outbox" that is "deleted when terminal", and test classes are named `OutboxPollerTest` and `TransactionalOutboxRepositoryTest`. D-032 chose "queue" over "outbox", and no code deletes rows yet.
+- **G-34** The V1 migration comment calls `notification_queue` a "Transactional Outbox" that is "deleted when terminal", and the test class `TransactionalOutboxRepositoryTest` is named after it (`OutboxPollerTest` became `QueuePollerTest` on 2026-12-20). D-032 chose "queue" over "outbox", and no code deletes rows yet.
 - **G-35** `DatabaseNotificationQueue.enqueue` and `NotificationStatusEntity.fromTask` always write `QUEUED`, even when `availableAt` is in the future. `DELAYED` is never written, and `CREATED` appears only in the response. See O-14. **Resolved** (2026-12-20): intended, see D-156.
 
 ### 13.3 Gaps added on 2026-11-02: build and packaging
@@ -690,13 +690,14 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 - **Known limit:** LOW can wait for as long as higher priorities keep the queue full.
 
 ### D-147 Poller settings
-- **Status:** Accepted, partly in code (2026-12-20): claim IDs, `refreshClaim` and the stuck rule. The poller and the worker are not built yet.
-- **Decision:** Batch size 50, a tick every 2 seconds, stuck after 5 minutes (exactly 5 minutes counts as stuck), all configurable. It runs on a Spring `TaskScheduler` and can be stopped; it does not use `@Scheduled`.
+- **Status:** Accepted, in code (2026-12-20). No bean starts the poller until there is a worker.
+- **Decision:** A round every 2 seconds when idle, and 0.1 seconds after the previous one while there is work. At most 50 requests are expanded in a round, for about 2 seconds. Stuck after 5 minutes (exactly 5 minutes counts). All configurable. It runs on a Spring `TaskScheduler` of its own, not published as a bean, and can be stopped and started again; it does not use `@Scheduled`.
+- **Changed while building it:** tasks are delivered on 5 threads, and only as many are claimed as can start at once (first planned: always 50). Otherwise an urgent task waits behind a batch, and tasks pass the stuck timeout while still waiting. The fixed 2 seconds would also have limited a server to 5 tasks every 2 seconds.
 - **Who holds a task:** every claim writes a new random `claim_id` on the rows it takes, and recovery clears it. Each later write by the worker (the refresh below, success, retry, dead letter) applies only where the row is still `PROCESSING` with that `claim_id`. If no row matches, another server has taken the task and the worker drops it.
-- **Before each send,** the worker refreshes the task's `updated_at` under that rule, and sends only if the refresh matched a row.
-- **Provider calls must time out well before the stuck timeout.** Otherwise a task could be recovered while its send is still running.
+- **Just before handing a task over,** the poller refreshes its `updated_at` under that rule, and delivers only if the refresh matched a row. Every worker gets this check without asking for it.
+- **One whole delivery, a second provider included, must finish well before the stuck timeout.** Otherwise a task could be recovered while its send is still running. Enforced with the worker (item 8).
 - **Why a claim ID:** `PROCESSING` alone does not say whose claim it is. After a recovery and a second claim, the first worker's refresh would still match, and both would send (found in the review of #29).
-- **Why the refresh:** A batch is claimed together. With slow providers the last tasks could pass the timeout while still waiting, be recovered by another server, and be sent twice.
+- **Why the refresh:** A server can stall between claiming a task and delivering it, long enough for another server to take the task.
 - **Known limit:** A crash after the provider accepts a message and before Beacon records it still causes a second send. Documents must not promise that a duplicate delivery is impossible.
 
 ### D-148 Methods removed from the ports

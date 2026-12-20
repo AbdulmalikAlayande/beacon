@@ -24,7 +24,7 @@ Each ADR records one decision: its context, what was decided, its consequences, 
 | [0015](0015-deduplication-atomic-claim-three-stores.md) | Deduplication claims a key in one atomic step, with three stores | Accepted | D-039, D-070, D-071, D-072 |
 | [0016](0016-simple-template-engine-render-at-worker.md) | Beacon's own simple template engine, rendering at the worker | Accepted | D-080, D-081 |
 | [0017](0017-delivery-task-is-the-queue-contract.md) | `DeliveryTask` is the queue contract; only `DatabaseNotificationQueue` sees the entity | Accepted | D-090, D-091, D-092 |
-| [0018](0018-claiming-the-database-queue.md) | The database queue is claimed in short transactions with `SKIP LOCKED`, and stuck rows are recovered | Accepted (the poller is not built yet) | D-093, D-094, D-095, D-096, D-065 |
+| [0018](0018-claiming-the-database-queue.md) | The database queue is claimed in short transactions with `SKIP LOCKED`, and stuck rows are recovered | Accepted | D-093, D-094, D-095, D-096, D-065 |
 | [0019](0019-providers-classification-rate-limits-circuit-breakers.md) | Providers behind one interface, with error classification, rate limiting and circuit breakers | Accepted (only the circuit breaker is built) | D-100, D-101, D-102, D-103 |
 | [0020](0020-delivery-suppression-outcomes-no-personal-data.md) | Delivery: suppression first, user looked up again, defined outcomes, no personal data in logs | Accepted (not built yet) | D-104, D-105, D-106, D-108 |
 | [0021](0021-webhooks-hmac-and-daily-reconciliation.md) | Webhooks are verified by HMAC; reconciliation runs daily | Accepted (not built yet) | D-107, D-109 |
