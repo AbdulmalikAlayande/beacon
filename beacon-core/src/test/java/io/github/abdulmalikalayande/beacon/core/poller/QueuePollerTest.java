@@ -232,14 +232,17 @@ class QueuePollerTest {
 
 	@Test
 	@DisplayName("a user lookup that hangs does not stop deliveries, and no second lookup is started beside it")
-	void hangingLookup_doesNotStopDeliveries() {
+	void hangingLookup_doesNotStopDeliveries() throws InterruptedException {
+		CountDownLatch lookupStarted = new CountDownLatch(1);
 		QueuePoller lookupHangs = new QueuePoller(queue, expander, delivered::add, new PollerSettings(IDLE, BUSY, 4,
 				Duration.ofMillis(50), Map.of(SMS, 3, EMAIL, 3), STUCK, Duration.ofSeconds(30)), nanoTime::get);
 		lookupHangs.open();
-		when(expander.expandReady(1)).thenAnswer(hangs -> { awaitRelease(); return 0; });
+		when(expander.expandReady(1)).thenAnswer(hangs -> { lookupStarted.countDown(); awaitRelease(); return 0; });
 		when(queue.claim(SMS, 3)).thenReturn(claimed(1)).thenReturn(List.of());
 
-		assertTimeoutPreemptively(Duration.ofSeconds(20), () -> { lookupHangs.round(); lookupHangs.round(); });
+		assertTimeoutPreemptively(Duration.ofSeconds(20), lookupHangs::round);
+		assertThat(lookupStarted.await(20, TimeUnit.SECONDS)).isTrue();
+		assertTimeoutPreemptively(Duration.ofSeconds(20), lookupHangs::round);
 
 		await().atMost(Duration.ofSeconds(20)).until(() -> delivered.size() == 1);
 		verify(queue, times(2)).claim(EMAIL, 3);
@@ -458,6 +461,34 @@ class QueuePollerTest {
 		});
 		restarted.stop();
 		assertThat(delivered).hasSize(1);
+	}
+
+	@Test
+	@DisplayName("after a restart requests are expanded again, even if a lookup from before it still hangs")
+	void restart_expandsAgainDespiteAHangingLookup() throws InterruptedException {
+		CountDownLatch lookupStarted = new CountDownLatch(1);
+		CountDownLatch expandedAfterRestart = new CountDownLatch(1);
+		when(expander.expandReady(1)).thenAnswer(hangs -> {
+			lookupStarted.countDown();
+			awaitRelease();
+			return 0;
+		}).thenAnswer(works -> {
+			expandedAfterRestart.countDown();
+			return 0;
+		});
+		QueuePoller restarted = new QueuePoller(queue, expander, delivered::add, new PollerSettings(IDLE, BUSY, 4,
+				Duration.ofMillis(50), Map.of(), STUCK, Duration.ofMillis(50)), nanoTime::get);
+		restarted.open();
+		restarted.round();
+		assertThat(lookupStarted.await(20, TimeUnit.SECONDS)).isTrue();
+		restarted.stop();
+
+		restarted.open();
+		restarted.round();
+
+		assertThat(expandedAfterRestart.await(20, TimeUnit.SECONDS)).isTrue();
+		release.countDown();
+		restarted.stop();
 	}
 
 	@Test
