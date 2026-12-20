@@ -16,7 +16,7 @@ All user data reaches Beacon through the `UserPreferenceResolver` interface, whi
 ## Consequences
 
 - The host must implement one interface before Beacon can do anything. It is the only interface a host is required to implement.
-- Beacon's own tables hold no contact details. `notification_queue` and `notification_status` store only `user_id`.
+- Beacon's own tables have no contact columns; they store `user_id`. If a host uses an email address or phone number as its user ID, Beacon stores that as given, so hosts should use an opaque ID. Contact details a host puts in the template context are stored encrypted (ADR 0014).
 - The host decides what "unknown user" means. Beacon treats a `null` result as "skip quietly" (see ADR 0012).
 - The speed and correctness of Beacon's lookups depend on the host's implementation.
 
@@ -29,4 +29,4 @@ The register records no rejected alternative for this decision. The old specific
 - `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/spi/UserPreferenceResolver.java`
 - `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/dto/NotificationPreference.java`
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/listener/NotificationRequestedEventListener.java` (calls `resolve` before building tasks)
-- `beacon-core/src/main/resources/db/migration/beacon/V1__init_beacon_schema.sql` (no contact columns)
+- `beacon-core/src/main/resources/db/beacon/V1__init_beacon_schema.sql` (no contact columns)

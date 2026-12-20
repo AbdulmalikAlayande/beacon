@@ -12,7 +12,7 @@ Besides notifications triggered by one user's action, hosts need to send one mes
 ## Decision
 
 - `NotificationService.sendBatch` takes a `BatchNotificationRequest`, whose `BatchAudience` names the recipients.
-- The host's `UserBatchSource` is the source of users, read in pages rather than all at once.
+- For `SPECIFIC_USERS`, the recipients are `BatchAudience.userIds`, and the host needs no `UserBatchSource`. For `ALL` and `CUSTOM`, the host's `UserBatchSource` is the source of users, read in pages rather than all at once.
 - Build order (proposed, not final): batch sends are item 13.
 
 ## Consequences

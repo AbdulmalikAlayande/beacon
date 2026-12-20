@@ -42,7 +42,7 @@ Each rule is an accepted decision; the link explains why.
 - `beacon-api` has no Spring dependency. If a change needs a Spring annotation, it belongs in `beacon-core` or the starter. ([ADR 0004](docs/adr/0004-api-plain-java-split-by-implementer.md))
 - Modules depend in one direction only: `beacon-core` on `beacon-api`, the starter on `beacon-core`. ([ADR 0003](docs/adr/0003-four-modules-dependency-direction.md))
 - Beans are registered with `@Bean` methods and conditions, never with `@Component`. ([ADR 0005](docs/adr/0005-beans-registered-with-bean-never-component.md))
-- Flyway owns the schema. Change it with a new migration in `beacon-core/src/main/resources/db/migration/beacon/`; never edit a migration that has been merged. ([ADR 0007](docs/adr/0007-flyway-owns-the-schema.md))
+- Flyway owns the schema. Change it with a new migration in `beacon-core/src/main/resources/db/beacon/`; never edit a migration that has been merged. ([ADR 0007](docs/adr/0007-flyway-owns-the-schema.md))
 - Entities hold data only: no lifecycle callbacks, enums stored as strings, `equals` and `hashCode` on the ID only, IDs created in code. ([ADR 0009](docs/adr/0009-entity-rules.md))
 - `DeliveryTask` is converted to `DeliveryTaskEntity` only inside `DatabaseNotificationQueue`. ([ADR 0017](docs/adr/0017-delivery-task-is-the-queue-contract.md))
 - Beacon never reads the host's tables; user data comes only through `UserPreferenceResolver`. ([ADR 0002](docs/adr/0002-host-owns-user-data.md))

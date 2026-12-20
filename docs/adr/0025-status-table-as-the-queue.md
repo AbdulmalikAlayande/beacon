@@ -24,4 +24,4 @@ Superseded by two tables: `notification_queue`, a small work table whose rows ar
 
 ## In the code
 
-Not used. `beacon-core/src/main/resources/db/migration/beacon/V1__init_beacon_schema.sql` creates the two separate tables.
+Not used. `beacon-core/src/main/resources/db/beacon/V1__init_beacon_schema.sql` creates the two separate tables.
