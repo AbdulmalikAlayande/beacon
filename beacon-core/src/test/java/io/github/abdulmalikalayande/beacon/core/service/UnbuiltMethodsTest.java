@@ -7,6 +7,7 @@ import jakarta.validation.Validator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -43,7 +44,8 @@ class UnbuiltMethodsTest {
 	@Test
 	@DisplayName("enqueueDead does not silently drop a failed task")
 	void enqueueDead_isUnsupported() {
-		DatabaseNotificationQueue queue = new DatabaseNotificationQueue(clock, mock(DeliveryTaskRepository.class));
+		DatabaseNotificationQueue queue = new DatabaseNotificationQueue(clock, mock(DeliveryTaskRepository.class),
+				mock(PlatformTransactionManager.class));
 
 		assertThrows(UnsupportedOperationException.class, () -> queue.enqueueDead(null, "any reason"));
 	}

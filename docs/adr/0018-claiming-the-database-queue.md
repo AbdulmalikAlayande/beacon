@@ -52,9 +52,8 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 
 ## In the code
 
-Not built yet. What exists:
-
+- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/queue/DatabaseNotificationQueue.java`: `claim`, `refreshClaim` and `recoverStuck`. A claimed task is returned as `ClaimedTask`, which keeps the claim ID out of the public `DeliveryTask`.
+- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/repository/DeliveryTaskRepository.java` (the queries)
 - The claim and recovery indexes in `beacon-core/src/main/resources/db/beacon/V3__create_notification_request.sql`.
-- Test plans with empty bodies:
-  - `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/queue/DatabaseNotificationQueueTest.java`: 24 stubs for claiming, concurrency and recovery;
-  - `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/queue/OutboxPollerTest.java`: 8 stubs for the poller.
+- Tests: `DatabaseNotificationQueueTest`.
+- Not built yet: the queue poller (8 stubs in `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/queue/OutboxPollerTest.java`), and the retry limit that stops a task which is recovered again and again (item 9).

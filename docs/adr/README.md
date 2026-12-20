@@ -16,7 +16,7 @@ Each ADR records one decision: its context, what was decided, its consequences, 
 | [0007](0007-flyway-owns-the-schema.md) | Flyway owns the schema, with Beacon's own history table | Accepted | D-030, D-031 |
 | [0008](0008-two-tables-queue-and-status-history.md) | Two tables: a small work queue and a permanent status history | Accepted | D-032, D-033, D-034, D-058 |
 | [0009](0009-entity-rules.md) | Entities hold data only, with string enums, ID-only equality and IDs created in code | Accepted | D-035, D-036, D-037, D-038 |
-| [0010](0010-send-writes-request-row-transactional-outbox.md) | `send()` writes a request row in the host's transaction (transactional outbox) | Accepted (not built yet) | D-065, D-053 |
+| [0010](0010-send-writes-request-row-transactional-outbox.md) | `send()` writes a request row in the host's transaction (transactional outbox) | Accepted (the table and expand step are built; `send()` is not switched yet) | D-065, D-053 |
 | [0011](0011-notification-id-from-idempotency-key.md) | The notification ID is derived from the idempotency key, and a duplicate key throws | Accepted | D-054, D-055 |
 | [0012](0012-channel-resolution-and-unknown-users.md) | Channel resolution and unknown users | Accepted | D-056, D-057 |
 | [0013](0013-priorities-type-registry-quiet-hours.md) | Priorities, the default type registry, and quiet hours | Accepted | D-059, D-060, D-061, D-062, D-063 |
@@ -24,7 +24,7 @@ Each ADR records one decision: its context, what was decided, its consequences, 
 | [0015](0015-deduplication-atomic-claim-three-stores.md) | Deduplication claims a key in one atomic step, with three stores | Accepted | D-039, D-070, D-071, D-072 |
 | [0016](0016-simple-template-engine-render-at-worker.md) | Beacon's own simple template engine, rendering at the worker | Accepted | D-080, D-081 |
 | [0017](0017-delivery-task-is-the-queue-contract.md) | `DeliveryTask` is the queue contract; only `DatabaseNotificationQueue` sees the entity | Accepted | D-090, D-091, D-092 |
-| [0018](0018-claiming-the-database-queue.md) | The database queue is claimed in short transactions with `SKIP LOCKED`, and stuck rows are recovered | Accepted (not built yet) | D-093, D-094, D-095, D-096, D-065 |
+| [0018](0018-claiming-the-database-queue.md) | The database queue is claimed in short transactions with `SKIP LOCKED`, and stuck rows are recovered | Accepted (the poller is not built yet) | D-093, D-094, D-095, D-096, D-065 |
 | [0019](0019-providers-classification-rate-limits-circuit-breakers.md) | Providers behind one interface, with error classification, rate limiting and circuit breakers | Accepted (only the circuit breaker is built) | D-100, D-101, D-102, D-103 |
 | [0020](0020-delivery-suppression-outcomes-no-personal-data.md) | Delivery: suppression first, user looked up again, defined outcomes, no personal data in logs | Accepted (not built yet) | D-104, D-105, D-106, D-108 |
 | [0021](0021-webhooks-hmac-and-daily-reconciliation.md) | Webhooks are verified by HMAC; reconciliation runs daily | Accepted (not built yet) | D-107, D-109 |

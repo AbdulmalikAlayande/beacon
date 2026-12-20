@@ -56,11 +56,12 @@ Decisions: [ADR 0010](adr/0010-send-writes-request-row-transactional-outbox.md),
 - [x] Migration V3: `notification_request`, plus `priority_rank` and its index, `claim_id`, and `provider_message_id`
 - [ ] `send()` inserts the request row in the host's transaction; no event, no listener
 - [x] The expand step (`RequestExpander`; nothing calls it until the poller exists): lock a request row with `SKIP LOCKED`, expand it into channel tasks and status rows, and delete it, all in one transaction
-- [ ] Claim tasks: `claim(batchSize)` with `SKIP LOCKED`, setting `PROCESSING` and a new `claim_id`
-- [ ] Stuck-row recovery: `recoverStuck(timeout)`, clearing `claim_id`
+- [x] Claim tasks: `claim(batchSize)` with `SKIP LOCKED`, setting `PROCESSING` and a new `claim_id`
+- [x] Stuck-row recovery: `recoverStuck(timeout)`, clearing `claim_id`
 - [ ] The queue poller: each tick recovers, expands, then claims, and never lets an exception escape
 - [ ] Rework the ingestion tests for the request table (most of `NotificationIngestionTransactionalTest`; rewrite `listenerWaitsForCommit_notForPublish` and `noTransaction_tasksAreQueuedImmediately`)
-- [ ] Fill in the stub tests in `DatabaseNotificationQueueTest` (24) and `OutboxPollerTest` (8)
+- [x] Fill in the stub tests in `DatabaseNotificationQueueTest` (24)
+- [ ] Fill in the stub tests in `OutboxPollerTest` (8)
 - Decided 2026-12-20: register D-141 to D-148 and D-154
 
 ### Item 7. Providers
@@ -91,7 +92,7 @@ Decisions: [ADR 0016](adr/0016-simple-template-engine-render-at-worker.md), [ADR
 Decision: [ADR 0020](adr/0020-delivery-suppression-outcomes-no-personal-data.md).
 
 - [ ] Temporary failure: `retry_count + 1`, exponential backoff on `available_at`, back to `QUEUED`
-- [ ] Permanent failure or retry limit: dead letter (`FAILED`) with a reason free of personal data
+- [ ] Permanent failure or retry limit (recoveries of stuck tasks count towards it, but nothing stops them yet): dead letter (`FAILED`) with a reason free of personal data
 - [ ] `enqueueDead`
 - Decided 2026-12-20: 5 attempts, 30 seconds doubling to 1 hour (register D-144)
 

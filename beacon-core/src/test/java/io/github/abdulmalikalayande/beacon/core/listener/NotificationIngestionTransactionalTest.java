@@ -103,8 +103,9 @@ class NotificationIngestionTransactionalTest {
 		}
 		
 		@Bean
-		NotificationQueue notificationQueue(Clock clock, DeliveryTaskRepository deliveryTaskRepository) {
-			return new DatabaseNotificationQueue(clock, deliveryTaskRepository);
+		NotificationQueue notificationQueue(Clock clock, DeliveryTaskRepository deliveryTaskRepository,
+											PlatformTransactionManager transactionManager) {
+			return new DatabaseNotificationQueue(clock, deliveryTaskRepository, transactionManager);
 		}
 
 		@Bean
