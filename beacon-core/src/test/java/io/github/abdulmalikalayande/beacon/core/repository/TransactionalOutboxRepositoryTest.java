@@ -69,7 +69,7 @@ public class TransactionalOutboxRepositoryTest {
 		assertThat(columns).containsExactlyInAnyOrder(
 			"id", "notification_id", "idempotency_key", "user_id",
 			"channel", "type", "priority", "encrypted_context", "status",
-			"retry_count", "available_at", "created_at", "updated_at", "priority_rank"
+			"retry_count", "available_at", "created_at", "updated_at", "priority_rank", "claim_id"
 		);
 	}
 	
