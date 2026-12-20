@@ -58,10 +58,10 @@ Decisions: [ADR 0010](adr/0010-send-writes-request-row-transactional-outbox.md),
 - [x] The expand step (`RequestExpander`; nothing calls it until the poller exists): lock a request row with `SKIP LOCKED`, expand it into channel tasks and status rows, and delete it, all in one transaction
 - [x] Claim tasks: `claim(batchSize)` with `SKIP LOCKED`, setting `PROCESSING` and a new `claim_id`
 - [x] Stuck-row recovery: `recoverStuck(timeout)`, clearing `claim_id`
-- [ ] The queue poller: each tick recovers, expands, then claims, and never lets an exception escape
+- [x] The queue poller (`QueuePoller`; no bean starts it until there is a worker): each round recovers, expands, then claims, and never lets an exception escape
 - [ ] Rework the ingestion tests for the request table (most of `NotificationIngestionTransactionalTest`; rewrite `listenerWaitsForCommit_notForPublish` and `noTransaction_tasksAreQueuedImmediately`)
 - [x] Fill in the stub tests in `DatabaseNotificationQueueTest` (24)
-- [ ] Fill in the stub tests in `OutboxPollerTest` (8)
+- [x] Fill in the stub tests for the poller (8, now `QueuePollerTest`)
 - Decided 2026-12-20: register D-141 to D-148 and D-154
 
 ### Item 7. Providers
@@ -77,7 +77,7 @@ Decision: [ADR 0019](adr/0019-providers-classification-rate-limits-circuit-break
 
 Decisions: [ADR 0016](adr/0016-simple-template-engine-render-at-worker.md), [ADR 0019](adr/0019-providers-classification-rate-limits-circuit-breakers.md), [ADR 0020](adr/0020-delivery-suppression-outcomes-no-personal-data.md).
 
-- [ ] The delivery handler, called by the queue poller; refreshes its claim just before each send (register D-147)
+- [ ] The delivery handler, called by the queue poller. One whole delivery must finish well within the stuck timeout (register D-147)
 - [ ] Decrypt the context, look up the user again, render the template
 - [ ] Check quiet hours again before sending a LOW task (register D-157)
 - [ ] Suppression check before sending (`SuppressionList` implementation)
