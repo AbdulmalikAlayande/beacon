@@ -637,13 +637,13 @@ Section 15 has each decision in full. All are decided; none is built yet unless 
 - **O-19** Retrying a failing expansion. **Resolved:** D-142.
 - **O-20** Unknown users. **Resolved:** D-143.
 - **O-21** Expanded request rows. **Resolved:** D-145.
-- **O-22** Batch sends and the request row. **Deferred** to item 13 (D-155).
 - **O-23** Retry limit and backoff. **Resolved:** D-144.
 - **O-24** Checking quiet hours again before sending. **Resolved:** D-157.
 
 ### 14.3 Still open
 
 - **O-18** Which licence does Beacon use? The `LICENSE` file is GPL-3.0; the old README said Apache License 2.0 (G-51).
+- **O-22** How does a batch request (D-110) fit the request-row design of D-065? Deferred to item 13 (D-155), so it stays open until then.
 
 ---
 
