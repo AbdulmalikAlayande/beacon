@@ -69,8 +69,7 @@ Decisions: [ADR 0010](adr/0010-send-writes-request-row-transactional-outbox.md),
 An audit against the original specification found places where the work had left the plan (register, section 16).
 
 - [x] One channel cannot stop another: threads and claims for each channel (D-159)
-- [ ] Any queue can be used: the brokers are options again, `DeliveryHandler` is public, and due tasks are sent to the broker (D-160)
-  - The result of a delivery must be recorded under the claim it was made with (review of #41)
+- [x] Any queue can be used: the brokers are options again, `DeliveryHandler` is public, due tasks are sent to the broker, and the result of a delivery is recorded under its claim (D-160)
 - [ ] The worker lock, for tasks that arrive through a broker (D-161)
 - [ ] `beacon.*` properties and replaceable parts for everything built so far, and the encryptor interface in `beacon-api` (D-163)
 - [ ] The status history shows `PROCESSING` and goes through the status tracker; logs may hold the user ID
@@ -89,14 +88,14 @@ Decision: [ADR 0019](adr/0019-providers-classification-rate-limits-circuit-break
 
 Decisions: [ADR 0016](adr/0016-simple-template-engine-render-at-worker.md), [ADR 0019](adr/0019-providers-classification-rate-limits-circuit-breakers.md), [ADR 0020](adr/0020-delivery-suppression-outcomes-no-personal-data.md).
 
-- [ ] The delivery handler, called by the queue poller. One whole delivery must finish well within the stuck timeout (register D-147)
+- [ ] The worker (`DeliveryWorker`), called by the queue poller, or through `BrokerDeliveryHandler` for a broker. One whole delivery must finish well within the stuck timeout (register D-147)
 - [ ] Decrypt the context, look up the user again, render the template
 - [ ] Check quiet hours again before sending a LOW task (register D-157)
 - [ ] Suppression check before sending (`SuppressionList` implementation)
 - [ ] Outbound rate limiter (token bucket per provider)
 - [x] Circuit breaker per provider (`DefaultProviderCircuitBreaker`, #21)
 - [ ] Fall back to the next provider when a circuit is open; never record a 429 as a failure
-- [ ] On success: delete the queue row, status `SENT` with the provider's name
+- [ ] On success: status `SENT` with the provider's name
 - [ ] Tests proving no personal data in logs or failure reasons
 
 ### Item 9. Retries and dead letters
@@ -110,7 +109,7 @@ Decision: [ADR 0020](adr/0020-delivery-suppression-outcomes-no-personal-data.md)
 
 ## After item 9 (proposed order, not final)
 
-- **Item 10. Starter auto-configuration and wiring** (the first usable version): every bean registered with `@Bean` and conditions ([ADR 0005](adr/0005-beans-registered-with-bean-never-component.md)); the default dedup store and its property; the encryption key property (register D-149); Beacon's own Flyway instance, with `baselineVersion=0` ([ADR 0007](adr/0007-flyway-owns-the-schema.md)).
+- **Item 10. Starter auto-configuration and wiring** (the first usable version): every bean registered with `@Bean` and conditions (including the poller, with `QueueForwarder` when `QueueSelection.forwardsTasks()`) ([ADR 0005](adr/0005-beans-registered-with-bean-never-component.md)); the default dedup store and its property; the encryption key property (register D-149); Beacon's own Flyway instance, with `baselineVersion=0` ([ADR 0007](adr/0007-flyway-owns-the-schema.md)).
 - **Item 11. Webhooks** with delivery status and automatic suppression ([ADR 0021](adr/0021-webhooks-hmac-and-daily-reconciliation.md)).
 - **Item 12. `getStatus`.**
 - **Item 13. Batch sends** ([ADR 0022](adr/0022-batch-sends.md)).

@@ -4,13 +4,13 @@ import io.github.abdulmalikalayande.beacon.api.dto.DeliveryTask;
 import io.github.abdulmalikalayande.beacon.api.dto.NotificationPreference;
 import io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel;
 import io.github.abdulmalikalayande.beacon.api.enums.NotificationPriority;
-import io.github.abdulmalikalayande.beacon.api.port.NotificationQueue;
 import io.github.abdulmalikalayande.beacon.api.spi.NotificationTypeRegistry;
 import io.github.abdulmalikalayande.beacon.api.spi.UserPreferenceResolver;
 import io.github.abdulmalikalayande.beacon.core.entity.NotificationRequestEntity;
 import io.github.abdulmalikalayande.beacon.core.entity.NotificationStatusEntity;
 import io.github.abdulmalikalayande.beacon.core.entity.RequestStatus;
 import io.github.abdulmalikalayande.beacon.core.schedule.QuietHoursPolicy;
+import io.github.abdulmalikalayande.beacon.core.queue.DatabaseNotificationQueue;
 import io.github.abdulmalikalayande.beacon.core.repository.NotificationRequestRepository;
 import io.github.abdulmalikalayande.beacon.core.repository.NotificationStatusRepository;
 import io.github.abdulmalikalayande.beacon.core.resilience.RetryPolicy;
@@ -50,7 +50,8 @@ public class RequestExpander {
 	private final TransactionTemplate ownTransaction;
 	private final NotificationRequestRepository requests;
 	private final NotificationStatusRepository statuses;
-	private final NotificationQueue queue;
+	/** Always the database, also when a broker delivers: a message a broker has taken cannot be rolled back. */
+	private final DatabaseNotificationQueue queue;
 	private final UserPreferenceResolver userPreferenceResolver;
 	private final NotificationTypeRegistry typeRegistry;
 	private final RetryPolicy retryPolicy;
@@ -58,7 +59,7 @@ public class RequestExpander {
 
 	public RequestExpander(Clock clock, PlatformTransactionManager transactionManager,
 						   NotificationRequestRepository requests, NotificationStatusRepository statuses,
-						   NotificationQueue queue, UserPreferenceResolver userPreferenceResolver,
+						   DatabaseNotificationQueue queue, UserPreferenceResolver userPreferenceResolver,
 						   NotificationTypeRegistry typeRegistry, RetryPolicy retryPolicy) {
 		this.clock = clock;
 		this.ownTransaction = new TransactionTemplate(transactionManager);

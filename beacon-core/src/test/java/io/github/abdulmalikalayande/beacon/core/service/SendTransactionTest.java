@@ -19,6 +19,7 @@ import io.github.abdulmalikalayande.beacon.core.dedup.DefaultDeduplicationStore;
 import io.github.abdulmalikalayande.beacon.core.dedup.JdbcDeduplicationStore;
 import io.github.abdulmalikalayande.beacon.core.defaults.DefaultNotificationTypeRegistry;
 import io.github.abdulmalikalayande.beacon.core.entity.DeliveryTaskEntity;
+import io.github.abdulmalikalayande.beacon.core.delivery.DeliveryResult;
 import io.github.abdulmalikalayande.beacon.core.expansion.RequestExpander;
 import io.github.abdulmalikalayande.beacon.core.poller.PollerSettings;
 import io.github.abdulmalikalayande.beacon.core.poller.QueuePoller;
@@ -439,7 +440,10 @@ class SendTransactionTest {
 	void fromSendToTheHandler() {
 		Queue<DeliveryTask> delivered = new ConcurrentLinkedQueue<>();
 		DatabaseNotificationQueue queue = new DatabaseNotificationQueue(clock, tasks, transactionManager);
-		QueuePoller poller = new QueuePoller(queue, expander(queue), delivered::add, new PollerSettings(Duration.ofMillis(50),
+		QueuePoller poller = new QueuePoller(queue, expander(queue), task -> {
+			delivered.add(task);
+			return DeliveryResult.finished();
+		}, new PollerSettings(Duration.ofMillis(50),
 				Duration.ofMillis(10), 50, Duration.ofSeconds(2), Map.of(), Duration.ofMinutes(5), Duration.ofSeconds(20)));
 		poller.start();
 		try {

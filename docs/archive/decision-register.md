@@ -701,7 +701,7 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 - **Known limit:** A crash after the provider accepts a message and before Beacon records it still causes a second send. Documents must not promise that a duplicate delivery is impossible.
 
 ### D-148 Methods removed from the ports
-- **Status:** Accepted, in code (2026-12-20).
+- **Status:** Accepted, in code (2026-12-20). Partly reversed the same day: the brokers are back (D-160), and the delivery lock is coming back (D-161).
 - **Decision:** Remove `NotificationQueue.enqueueDelayed` (`availableAt` covers it) and `DeduplicationStore.acquireDeliveryLock` / `releaseDeliveryLock` (`SKIP LOCKED`, `PROCESSING` and `claim_id` cover them). Remove `RABBITMQ`, `KAFKA` and `PULSAR` from `QueueType`. Methods that are not built throw `UnsupportedOperationException` instead of returning `null`.
 - **Why:** An enum value or a method is hard to take back once a release exposes it.
 
@@ -767,10 +767,12 @@ An audit of the work since 2026-12-18 against the original specification found p
 - **Difference from the specification:** it describes three queues. There is one table with a channel column and three sets of threads, which gives the same separation.
 
 ### D-160 Any queue can be used
-- **Status:** Accepted, not yet in code. Reverses the part of D-148 that removed the brokers.
+- **Status:** Accepted, in code (2026-12-20). No bean starts the poller yet, because there is no worker. Reverses the part of D-148 that removed the brokers.
 - **Decision:** `KAFKA`, `RABBITMQ` and `PULSAR` are values of `beacon.queue.type` again. Until one is built, choosing it stops the application with a clear message, unless the host has registered its own `NotificationQueue`. `DeliveryHandler` moves to `beacon-api`, so a host's queue can hand tasks to Beacon.
 - **Tasks wait in the database until they are due,** also with a broker. The poller then sends them to the broker. This departs from the specification, which replaces the table completely, and was approved separately: Kafka cannot hold a message until later, and the table gives delays, priority, and no loss while the broker is down. Trying again because the broker is down does not use up delivery attempts.
-- **Two points from the review of #41 that this must solve:** (1) a handler gets only the task, so it cannot prove that it still holds the claim when it records the result; (2) requests must always be expanded into the database table, never straight into a broker, because a message already sent cannot be rolled back when a later channel fails.
+- **Two points from the review of #41, solved here:** (1) a worker could not prove that it still held the claim when it recorded the result, so it now returns the result and the holder of the claim records it; (2) requests are always expanded into the database table, never straight into a broker, because a message already sent cannot be rolled back when a later channel fails.
+- **The host's own queue always wins,** whatever the property says.
+- **Known limit:** tasks are forwarded by the same threads that would deliver them, 3 for each channel, which limits how fast a broker is fed. To be looked at with the properties (D-163).
 
 ### D-161 The worker lock
 - **Status:** Accepted, not yet in code. Reverses the part of D-148 that removed the lock.

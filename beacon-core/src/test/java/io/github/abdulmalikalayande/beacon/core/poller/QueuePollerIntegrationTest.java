@@ -6,7 +6,7 @@ import io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel;
 import io.github.abdulmalikalayande.beacon.api.spi.UserPreferenceResolver;
 import io.github.abdulmalikalayande.beacon.core.config.BeaconCoreTestConfig;
 import io.github.abdulmalikalayande.beacon.core.defaults.DefaultNotificationTypeRegistry;
-import io.github.abdulmalikalayande.beacon.core.delivery.DeliveryHandler;
+import io.github.abdulmalikalayande.beacon.core.delivery.DeliveryResult;
 import io.github.abdulmalikalayande.beacon.core.expansion.RequestExpander;
 import io.github.abdulmalikalayande.beacon.core.queue.DatabaseNotificationQueue;
 import io.github.abdulmalikalayande.beacon.core.repository.DeliveryTaskRepository;
@@ -40,6 +40,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -105,6 +106,7 @@ class QueuePollerIntegrationTest {
 		pollers.forEach(QueuePoller::stop);
 
 		assertThat(delivered).extracting(DeliveryTask::taskId).hasSize(count).doesNotHaveDuplicates();
+		assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification_queue", Integer.class)).isZero();
 	}
 
 	@Test
@@ -185,7 +187,7 @@ class QueuePollerIntegrationTest {
 		startPoller(delivered::add);
 	}
 
-	private void startPoller(DeliveryHandler handler) {
+	private void startPoller(Consumer<DeliveryTask> handler) {
 		startPoller(handler, QueuePollerIntegrationTest::user);
 	}
 
@@ -203,7 +205,7 @@ class QueuePollerIntegrationTest {
 				""", UUID.randomUUID(), channels, now, now, now);
 	}
 
-	private void startPoller(DeliveryHandler handler, Supplier<NotificationPreference> userLookup) {
+	private void startPoller(Consumer<DeliveryTask> handler, Supplier<NotificationPreference> userLookup) {
 		UserPreferenceResolver resolver = new UserPreferenceResolver() {
 			@Override
 			public NotificationPreference resolve(String userId) {
@@ -218,7 +220,10 @@ class QueuePollerIntegrationTest {
 		DatabaseNotificationQueue queue = new DatabaseNotificationQueue(clock, tasks, transactionManager);
 		RequestExpander expander = new RequestExpander(clock, transactionManager, requests, statuses, queue, resolver,
 				new DefaultNotificationTypeRegistry(), new RetryPolicy());
-		QueuePoller poller = new QueuePoller(queue, expander, handler, new PollerSettings(Duration.ofMillis(50),
+		QueuePoller poller = new QueuePoller(queue, expander, task -> {
+			handler.accept(task);
+			return DeliveryResult.finished();
+		}, new PollerSettings(Duration.ofMillis(50),
 				Duration.ofMillis(10), 50, Duration.ofSeconds(2), Map.of(), STUCK, Duration.ofSeconds(20)));
 		pollers.add(poller);
 		poller.start();

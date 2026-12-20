@@ -24,4 +24,4 @@ Superseded by a database-backed queue on the host's own PostgreSQL: still no ext
 ## In the code
 
 - No in-memory queue implementation exists.
-- `QueueType.IN_MEMORY` is still a value of `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/enums/QueueType.java`.
+- `QueueType.IN_MEMORY` is still a value of `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/enums/QueueType.java`, but it is not built, so choosing it stops the application (register D-160).

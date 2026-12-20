@@ -11,7 +11,8 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 
 ## Decision
 
-- **Claiming belongs to the database queue, not the port.** `claim(batchSize)` and `recoverStuck(timeout)` are methods of `DatabaseNotificationQueue`, not of `NotificationQueue`. What every queue shares on the way out is a small handler interface ("here is a task to deliver"), which the queue poller calls and the worker implements. It is `DeliveryHandler`.
+- **Claiming belongs to the database queue, not the port.** `claim(batchSize)` and `recoverStuck(timeout)` are methods of `DatabaseNotificationQueue`, not of `NotificationQueue`. What every queue shares on the way out is the worker (`DeliveryWorker`). The queue poller calls it directly; a host's own queue reaches it through the public `DeliveryHandler`.
+- **The worker returns what should happen next, and never touches the row.** `DeliveryResult` says finished, or try again at a given time and whether that counts as an attempt. Whoever holds the claim acts on it: the poller removes the row or puts it back, only where the claim is still its own. If the worker throws, nobody knows how far it got, so the task is left to the stuck timeout.
 - **A claim is a short transaction.** In one short transaction:
   1. select up to N ready rows of one channel (`status = 'QUEUED' AND channel = :channel AND available_at <= :now`) with `FOR UPDATE SKIP LOCKED`;
   2. set them to `PROCESSING`, with a new `claim_id` and with `updated_at` from the Clock;
@@ -35,7 +36,7 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - No transaction stays open during a slow provider call; the `PROCESSING` status keeps a row claimed after its lock is released.
 - A server that dies after claiming leaves its tasks `PROCESSING` only until the timeout. Counting each recovery in `retry_count` lets the retry limit (item 9) stop a task that crashes the server every time.
 - Because expansion runs before claiming, a request expanded in a tick can be claimed in the same tick, so an OTP is not delayed by an extra poll interval. A busy tick spends time expanding before it delivers anything; the batch size and the time a round waits for it limit that.
-- A broker-based queue needs no claim or recovery code; it only calls the same delivery handler.
+- A broker-based queue needs no claim or recovery code; it only calls `DeliveryHandler`.
 - Decided 2026-12-20 (register D-144, D-146, D-147):
   - claim order is priority, then oldest first, using a numeric `priority_rank` column with a matching partial index; LOW can wait while higher priorities fill the queue;
   - a round every 2 seconds when idle and 0.1 seconds after the previous one while there is work, at most 50 requests expanded per round, stuck at 5 minutes or more, all configurable;
@@ -62,7 +63,6 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/repository/DeliveryTaskRepository.java` (the queries)
 - The claim and recovery indexes in `beacon-core/src/main/resources/db/beacon/V3__create_notification_request.sql` and `V4__claim_tasks_by_channel.sql`.
 - Tests: `DatabaseNotificationQueueTest`.
-- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/poller/QueuePoller.java` and `PollerSettings.java`, with `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/delivery/DeliveryHandler.java`. Tests: `QueuePollerTest`, `QueuePollerIntegrationTest`.
+- `QueuePoller` and `PollerSettings` in `beacon-core/.../core/poller`, `DeliveryWorker` and `DeliveryResult` in `core/delivery`, and `QueueForwarder`, `BrokerDeliveryHandler` and `QueueSelection` in `core/queue`. Tests: `QueuePollerTest`, `QueuePollerIntegrationTest`, `BrokerDeliveryTest`, `BeaconQueueConfigTest`.
 - No bean starts the poller yet: there is no worker to deliver anything.
-- Not built yet: recording the result of a delivery. `DeliveryHandler` gets only the task, so it cannot prove that it still holds the claim when it finishes. That must be solved before a worker is built (register D-160).
 - Not built yet: the retry limit that stops a task which is recovered again and again (item 9).

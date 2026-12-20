@@ -1,7 +1,8 @@
 package io.github.abdulmalikalayande.beacon.core.poller;
 
 import io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel;
-import io.github.abdulmalikalayande.beacon.core.delivery.DeliveryHandler;
+import io.github.abdulmalikalayande.beacon.core.delivery.DeliveryResult;
+import io.github.abdulmalikalayande.beacon.core.delivery.DeliveryWorker;
 import io.github.abdulmalikalayande.beacon.core.expansion.RequestExpander;
 import io.github.abdulmalikalayande.beacon.core.queue.ClaimedTask;
 import io.github.abdulmalikalayande.beacon.core.queue.DatabaseNotificationQueue;
@@ -31,7 +32,7 @@ import java.util.function.LongSupplier;
 
 /**
  * Keeps the queue moving. Each round puts stuck tasks back, expands new requests, and claims tasks
- * and hands them to the {@link DeliveryHandler}. Rounds follow each other quickly while there is work
+ * and hands them to the {@link DeliveryWorker}. Rounds follow each other quickly while there is work
  * and slowly when there is none.
  *
  * <p>Every channel has delivery threads of its own, and its tasks are claimed separately. If the SMS
@@ -59,7 +60,7 @@ public class QueuePoller implements SmartLifecycle {
 
 	private final DatabaseNotificationQueue queue;
 	private final RequestExpander expander;
-	private final DeliveryHandler handler;
+	private final DeliveryWorker worker;
 	private final PollerSettings settings;
 	private final LongSupplier nanoTime;
 
@@ -73,16 +74,16 @@ public class QueuePoller implements SmartLifecycle {
 	private volatile Future<Integer> expansion;
 	private ThreadPoolTaskScheduler scheduler;
 
-	public QueuePoller(DatabaseNotificationQueue queue, RequestExpander expander, DeliveryHandler handler, PollerSettings settings) {
-		this(queue, expander, handler, settings, System::nanoTime);
+	public QueuePoller(DatabaseNotificationQueue queue, RequestExpander expander, DeliveryWorker worker, PollerSettings settings) {
+		this(queue, expander, worker, settings, System::nanoTime);
 	}
 
 	/** @param nanoTime measures how long expanding takes; it is never used as the time of day */
-	QueuePoller(DatabaseNotificationQueue queue, RequestExpander expander, DeliveryHandler handler, PollerSettings settings,
+	QueuePoller(DatabaseNotificationQueue queue, RequestExpander expander, DeliveryWorker worker, PollerSettings settings,
 				LongSupplier nanoTime) {
 		this.queue = queue;
 		this.expander = expander;
-		this.handler = handler;
+		this.worker = worker;
 		this.settings = settings;
 		this.nanoTime = nanoTime;
 		this.lanes = Arrays.stream(NotificationChannel.values())
@@ -283,7 +284,13 @@ public class QueuePoller implements SmartLifecycle {
 				log.info("Delivery task {} was taken by another server, so it is not delivered here", claimed.task().taskId());
 				return;
 			}
-			handler.deliver(claimed.task());
+			DeliveryResult result = worker.deliver(claimed.task());
+			boolean stillOurs = result.isFinished()
+					? queue.finish(claimed)
+					: queue.putBack(claimed, result.tryAgainAt(), result.countsAsAttempt());
+			if (!stillOurs) {
+				log.info("Delivery task {} was no longer held here when it was done", claimed.task().taskId());
+			}
 		} catch (Throwable e) { // one bad task must not cost a delivery thread
 			// Only the type: the message comes from a provider or the host and may hold personal data.
 			log.warn("Delivering task {} failed ({})", claimed.task().taskId(), e.getClass().getSimpleName());

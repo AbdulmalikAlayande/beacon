@@ -4,7 +4,8 @@ import io.github.abdulmalikalayande.beacon.api.dto.DeliveryTask;
 import io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel;
 import io.github.abdulmalikalayande.beacon.api.enums.NotificationPriority;
 import io.github.abdulmalikalayande.beacon.api.enums.NotificationType;
-import io.github.abdulmalikalayande.beacon.core.delivery.DeliveryHandler;
+import io.github.abdulmalikalayande.beacon.core.delivery.DeliveryResult;
+import io.github.abdulmalikalayande.beacon.core.delivery.DeliveryWorker;
 import io.github.abdulmalikalayande.beacon.core.expansion.RequestExpander;
 import io.github.abdulmalikalayande.beacon.core.queue.ClaimedTask;
 import io.github.abdulmalikalayande.beacon.core.queue.DatabaseNotificationQueue;
@@ -27,6 +28,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 import static io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel.EMAIL;
@@ -38,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
@@ -127,6 +130,53 @@ class QueuePollerTest {
 		poller.stop();
 
 		assertThat(delivered).containsExactly(claimed.get(1).task());
+	}
+
+	// ---- what happens to a task afterwards ----
+
+	@Test
+	@DisplayName("a finished task is removed under the claim it was taken with")
+	void finishedTask_isRemoved() {
+		ClaimedTask task = claimed(1).getFirst();
+		when(queue.claim(SMS, 3)).thenReturn(List.of(task));
+
+		poller.round();
+		poller.stop();
+
+		verify(queue).finish(task);
+		verify(queue, never()).putBack(any(), any(), anyBoolean());
+	}
+
+	@Test
+	@DisplayName("a task that must be tried again is put back under its claim, for the time the worker chose")
+	void unfinishedTask_isPutBack() {
+		Instant later = Instant.parse("2026-05-31T03:05:00Z");
+		ClaimedTask failed = claimed(1).getFirst();
+		ClaimedTask notAttempted = claimed(1).getFirst();
+		QueuePoller tryingAgain = new QueuePoller(queue, expander, task -> task.equals(failed.task())
+				? DeliveryResult.failedAttempt(later) : DeliveryResult.notAttempted(later), settings(3, STUCK), nanoTime::get);
+		tryingAgain.open();
+		when(queue.claim(SMS, 3)).thenReturn(List.of(failed, notAttempted));
+
+		tryingAgain.round();
+		tryingAgain.stop();
+
+		verify(queue).putBack(failed, later, true);
+		verify(queue).putBack(notAttempted, later, false);
+		verify(queue, never()).finish(any());
+	}
+
+	@Test
+	@DisplayName("if the worker fails unexpectedly the task is left to the stuck timeout, as nobody knows how far it got")
+	void unexpectedFailure_leavesTheTaskClaimed() {
+		QueuePoller failing = opened(3, task -> { throw new IllegalStateException("unexpected"); });
+		when(queue.claim(SMS, 3)).thenReturn(claimed(1));
+
+		failing.round();
+		failing.stop();
+
+		verify(queue, never()).finish(any());
+		verify(queue, never()).putBack(any(), any(), anyBoolean());
 	}
 
 	// ---- only what can start at once ----
@@ -234,7 +284,7 @@ class QueuePollerTest {
 	@DisplayName("a user lookup that hangs does not stop deliveries, and no second lookup is started beside it")
 	void hangingLookup_doesNotStopDeliveries() throws InterruptedException {
 		CountDownLatch lookupStarted = new CountDownLatch(1);
-		QueuePoller lookupHangs = new QueuePoller(queue, expander, delivered::add, new PollerSettings(IDLE, BUSY, 4,
+		QueuePoller lookupHangs = new QueuePoller(queue, expander, finishing(delivered::add), new PollerSettings(IDLE, BUSY, 4,
 				Duration.ofMillis(50), Map.of(SMS, 3, EMAIL, 3), STUCK, Duration.ofSeconds(30)), nanoTime::get);
 		lookupHangs.open();
 		when(expander.expandReady(1)).thenAnswer(hangs -> { lookupStarted.countDown(); awaitRelease(); return 0; });
@@ -420,11 +470,11 @@ class QueuePollerTest {
 	@DisplayName("stopping gives up on a delivery that hangs, so it cannot block the application's shutdown")
 	void stop_givesUpOnAHangingDelivery() throws InterruptedException {
 		CountDownLatch deliveryStarted = new CountDownLatch(1);
-		QueuePoller hanging = new QueuePoller(queue, expander, task -> {
+		QueuePoller hanging = new QueuePoller(queue, expander, finishing(task -> {
 			deliveryStarted.countDown();
 			awaitRelease();
 			delivered.add(task);
-		}, settings(1, Duration.ofMillis(50)), nanoTime::get);
+		}), settings(1, Duration.ofMillis(50)), nanoTime::get);
 		hanging.open();
 		when(queue.claim(SMS, 1)).thenReturn(claimed(1));
 		hanging.round();
@@ -439,11 +489,11 @@ class QueuePollerTest {
 	@DisplayName("a delivery that outlives a stop still counts after a restart, so the limit is never passed")
 	void restart_countsDeliveriesThatAreStillRunning() throws InterruptedException {
 		CountDownLatch deliveryStarted = new CountDownLatch(1);
-		QueuePoller restarted = new QueuePoller(queue, expander, task -> {
+		QueuePoller restarted = new QueuePoller(queue, expander, finishing(task -> {
 			deliveryStarted.countDown();
 			awaitRelease();
 			delivered.add(task);
-		}, settings(1, Duration.ofMillis(50)), nanoTime::get);
+		}), settings(1, Duration.ofMillis(50)), nanoTime::get);
 		when(queue.claim(SMS, 1)).thenReturn(claimed(1)).thenReturn(List.of());
 		restarted.open();
 		restarted.round();
@@ -476,7 +526,7 @@ class QueuePollerTest {
 			expandedAfterRestart.countDown();
 			return 0;
 		});
-		QueuePoller restarted = new QueuePoller(queue, expander, delivered::add, new PollerSettings(IDLE, BUSY, 4,
+		QueuePoller restarted = new QueuePoller(queue, expander, finishing(delivered::add), new PollerSettings(IDLE, BUSY, 4,
 				Duration.ofMillis(50), Map.of(), STUCK, Duration.ofMillis(50)), nanoTime::get);
 		restarted.open();
 		restarted.round();
@@ -545,10 +595,18 @@ class QueuePollerTest {
 
 	// ---- helpers ----
 
-	private QueuePoller opened(int threads, DeliveryHandler handler) {
-		QueuePoller opened = new QueuePoller(queue, expander, handler, settings(threads, Duration.ofSeconds(30)), nanoTime::get);
+	private QueuePoller opened(int threads, Consumer<DeliveryTask> handler) {
+		QueuePoller opened = new QueuePoller(queue, expander, finishing(handler), settings(threads, Duration.ofSeconds(30)), nanoTime::get);
 		opened.open();
 		return opened;
+	}
+
+	/** A worker that does this and then has nothing left to do. */
+	private static DeliveryWorker finishing(Consumer<DeliveryTask> action) {
+		return task -> {
+			action.accept(task);
+			return DeliveryResult.finished();
+		};
 	}
 
 	private static PollerSettings settings(int threads, Duration shutdownTimeout) {
