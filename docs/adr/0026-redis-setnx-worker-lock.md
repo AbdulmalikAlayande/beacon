@@ -24,4 +24,4 @@ Superseded by claiming rows with `FOR UPDATE SKIP LOCKED` and marking them `PROC
 ## In the code
 
 - `DeduplicationStore` still declares `acquireDeliveryLock` and `releaseDeliveryLock`. All three stores implement them as stubs (`acquireDeliveryLock` returns `false`).
-- Whether to remove these methods, or keep them for broker-based queues, is open until item 8 (O-08).
+- These methods are to be removed (register D-148).
