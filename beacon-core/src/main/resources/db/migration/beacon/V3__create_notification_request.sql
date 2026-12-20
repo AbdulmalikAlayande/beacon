@@ -40,6 +40,10 @@ ALTER TABLE notification_queue
         CASE priority WHEN 'HIGH' THEN 0 WHEN 'LOW' THEN 2 ELSE 1 END
     ) STORED;
 
+-- Which claim holds the row. PROCESSING alone does not say whose it is: after a recovery and a
+-- second claim, the first worker must no longer be able to touch the task, or both would send it.
+ALTER TABLE notification_queue ADD COLUMN claim_id UUID;
+
 -- Tasks are claimed by priority, then oldest first.
 DROP INDEX idx_notification_queue_poll;
 CREATE INDEX idx_notification_queue_claim
