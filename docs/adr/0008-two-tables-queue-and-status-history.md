@@ -33,7 +33,7 @@ Beacon needs two different things from its database. Workers need a table of pen
 
 ## In the code
 
-- `beacon-core/src/main/resources/db/migration/beacon/V1__init_beacon_schema.sql` (both tables, the unique constraint, the poll index)
+- `beacon-core/src/main/resources/db/beacon/V1__init_beacon_schema.sql` (both tables, the unique constraint, the poll index)
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/entity/DeliveryTaskEntity.java`
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/entity/NotificationStatusEntity.java`
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/listener/NotificationRequestedEventListener.java` (enqueue, then save the status row)

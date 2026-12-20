@@ -22,14 +22,14 @@ Beacon runs inside the host's transaction. If the host's transaction rolls back 
 ## Consequences
 
 - Nothing is queued when the host rolls back.
-- Because the queue rows are written after the host commits, a failure in the listener (the database blips, or the application restarts at that moment) loses the notification while its idempotency key stays claimed, so a retry is rejected (register G-17). Until ADR 0010 is built, "no missed sends" holds only from the moment the queue rows are committed.
+- Because the queue rows are written after the host commits, a failure in the listener (the database blips, or the application restarts at that moment) loses the notification while its idempotency key stays claimed, so a retry is rejected for as long as the claim lasts (register G-17). Until ADR 0010 is built, "no missed sends" holds only from the moment the queue rows are committed.
 - Without a transaction, the listener runs inline inside `send()`, so its exceptions reach the caller.
 
 ## Alternatives rejected
 
 At the time:
 
-- **Writing directly in `send()`.** Rejected because it would leave a receipt for a payment that rolled back.
+- **Writing directly in `send()`.** Rejected because it would leave a receipt for a payment that rolled back. *Correction (2026-12-20):* that reason was wrong. A write that joins the host's transaction rolls back with it, which is what ADR 0010 relies on. The real risk is a Beacon failure rolling back the host's transaction.
 - **Extending `ApplicationEvent`.** Rejected; modern Spring publishes any object.
 - **An empty `BeaconEvent` base class.** Rejected because records cannot extend classes, and the base held nothing.
 - **Wrapping the raw `NotificationRequest` in the event.** Rejected because it coupled the internal event to the public API.

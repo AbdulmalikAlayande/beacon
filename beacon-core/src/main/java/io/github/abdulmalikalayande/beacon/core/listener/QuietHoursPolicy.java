@@ -68,7 +68,7 @@ public class QuietHoursPolicy {
 		try {
 			return ZoneId.of(timezone);
 		} catch (DateTimeException e) {
-			log.warn("Unknown timezone '{}' for user {}; treating quiet hours as UTC", timezone, preference.userId());
+			log.warn("Unknown timezone '{}'; treating quiet hours as UTC", timezone);
 			return ZoneOffset.UTC;
 		}
 	}

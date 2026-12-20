@@ -23,7 +23,7 @@ Once a task is claimed, the worker has to deliver it, and several things can go 
 ## Consequences
 
 - A suppressed contact is never sent to, which honours unsubscribes and protects the sender's reputation.
-- Contact details never sit in the queue, and the latest values are always used.
+- Beacon never copies contact details into the queue (see ADR 0002 for what a host can put there itself), and the latest values are always used.
 - `SENT` means the provider accepted the message, not that the user received it.
 - Every queue row eventually leaves the queue: deleted on success, or turned into a dead letter.
 - 5 attempts, with exponential backoff from 30 seconds to 1 hour, with jitter (register D-144).

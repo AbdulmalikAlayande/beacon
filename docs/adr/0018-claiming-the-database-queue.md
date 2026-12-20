@@ -22,7 +22,7 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - **Stuck rows are recovered.** Rows that have been `PROCESSING` for longer than a timeout (judged by `updated_at` and the Clock) go back to `QUEUED` with `retry_count + 1`.
 - **Each poller tick runs three steps, in this order, each in its own short transaction:**
   1. recover stuck rows;
-  2. expand request rows (ADR 0010): claim request rows with `FOR UPDATE SKIP LOCKED`, then expand each into channel tasks and status rows in one transaction with marking the request expanded; a failed expansion is retried;
+  2. expand request rows (ADR 0010): each request is locked with `FOR UPDATE SKIP LOCKED`, expanded into channel tasks and status rows, and deleted in **one** transaction, so the lock is held until the expansion commits and no other server can expand the same request; a failed expansion is retried;
   3. claim tasks and hand each one to the delivery handler.
 - **The queue poller never dies.** One task failing does not stop the others, and no exception escapes the tick. The poller can be stopped, and claims nothing once stopped.
 - In prose the component is called the "queue poller". Its class name is decided when it is built.
@@ -52,7 +52,7 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 
 Not built yet. What exists:
 
-- The poll index `idx_notification_queue_poll` in `beacon-core/src/main/resources/db/migration/beacon/V1__init_beacon_schema.sql`.
+- The claim and recovery indexes in `beacon-core/src/main/resources/db/beacon/V3__create_notification_request.sql`.
 - Test plans with empty bodies:
   - `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/queue/DatabaseNotificationQueueTest.java`: 24 stubs for claiming, concurrency and recovery;
   - `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/queue/OutboxPollerTest.java`: 8 stubs for the poller.

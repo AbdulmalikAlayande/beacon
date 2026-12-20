@@ -127,7 +127,7 @@
 
 ### D-030 Flyway owns the schema
 - **Status:** Accepted, in code.
-- **Decision:** `spring.jpa.hibernate.ddl-auto=validate`. Migrations live in `beacon-core/src/main/resources/db/migration/beacon/`. Schema changes are made by writing a migration, never through entity annotations alone. A migration is never edited once merged; changes go in a new migration.
+- **Decision:** `spring.jpa.hibernate.ddl-auto=validate`. Migrations live in `beacon-core/src/main/resources/db/beacon/`. Schema changes are made by writing a migration, never through entity annotations alone. A migration is never edited once merged; changes go in a new migration.
 - **Why:** Hibernate generating or updating the schema would change a host's database in ways nobody reviewed, and a library must never do that; migrations are versioned and reviewable. An edited migration is rejected by Flyway's checksum once it has run, and hosts' databases have already run it.
 - **Rejected:** Hibernate generating or updating the schema; editing a merged migration.
 
@@ -284,7 +284,7 @@
   - The request row stores: notification ID, idempotency key, user ID, type, priority as sent (may be null), preferred channels, encrypted context, `scheduledAt`, and `requestedAt` (the Clock's time inside `send()`).
   - Quiet hours and `availableAt` are measured from `scheduledAt` if given, otherwise from `requestedAt`, never from the time of expansion.
   - A new migration adds the request table. Proposed name: `notification_request`.
-  - The queue poller gets an expand step. It claims request rows with `FOR UPDATE SKIP LOCKED` in a short transaction. Then, in one transaction that also marks the request expanded, it does what the listener does today: resolve the user, resolve channels and priority, apply quiet hours, and fan out into channel tasks and status rows. A failure in that step is retried, not lost.
+  - The queue poller gets an expand step. Each request is locked with `FOR UPDATE SKIP LOCKED`, expanded and deleted in one transaction, so the lock covers the whole expansion (clarified 2026-12-20; an earlier wording had two transactions, which would have released the lock too early). The expansion does what the listener does today: resolve the user, resolve channels and priority, apply quiet hours, and fan out into channel tasks and status rows. A failure in that step is retried, not lost.
   - Each poller tick runs, in this order: recover stuck rows, expand request rows, then claim tasks. Each step is its own short transaction. Reason: a request expanded in a tick can be claimed in the same tick, so an OTP is not delayed by an extra poll interval. A busy tick spends time expanding before it delivers anything; that is acceptable at Beacon's scale, and the batch size (D-147) limits it.
 - **Why:** "No missed sends" is the promise Beacon exists to keep. Writing the request in the host's transaction means nothing can be lost between the host's commit and Beacon's write (G-17). Beacon cannot break the host's transaction, because the only work inside it is one insert. A failing user lookup is retried instead of losing the notification. Changing the design now, while item 6 is still being designed, costs far less than after the worker and providers are built on the current design.
 - **Consequence:** Beacon's tables must share the host's database and transaction. This resolves O-16: no separate datasource.
@@ -639,6 +639,7 @@ Section 15 has each decision in full. All are decided; none is built yet unless 
 - **O-21** Expanded request rows. **Resolved:** D-145.
 - **O-22** Batch sends and the request row. **Deferred** to item 13 (D-155).
 - **O-23** Retry limit and backoff. **Resolved:** D-144.
+- **O-24** Checking quiet hours again before sending. **Resolved:** D-157.
 
 ### 14.3 Still open
 
@@ -724,3 +725,8 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 - **Status:** Accepted, in code (2026-12-20).
 - **Decision:** A task held by quiet hours or a schedule is `QUEUED`; `available_at` says when it goes out. `DELAYED` is removed from `NotificationStatus`. `CREATED` appears only in the `send()` response.
 - **Why:** A second status would have to be kept in step with `available_at`.
+
+### D-157 The worker checks quiet hours again before sending
+- **Status:** Accepted, not yet in code (item 8).
+- **Decision:** Just before sending a LOW task, the worker checks the user's quiet hours against the Clock's current time. Inside them, the task goes back to `QUEUED` with `available_at` at the end of the window. This does not count as an attempt. HIGH and MEDIUM are not checked.
+- **Why:** Quiet hours are first worked out from `requestedAt` (D-065). A LOW task requested just before they start, or delayed by a backlog or a retry, could otherwise go out during them. The worker looks the user up again at that point anyway (D-106).

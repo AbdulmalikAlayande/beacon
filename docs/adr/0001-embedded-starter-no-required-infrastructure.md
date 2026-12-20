@@ -35,6 +35,6 @@ Beacon also has to work with the database the host already runs. Its default que
 
 - Channels: `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/enums/NotificationChannel.java`.
 - Platform: `pom.xml` (parent `spring-boot-starter-parent` 4.0.6, `java.version` 21).
-- PostgreSQL-only defaults: `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/queue/DatabaseNotificationQueue.java`, `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/dedup/JdbcDeduplicationStore.java`, and the migrations in `beacon-core/src/main/resources/db/migration/beacon/`.
+- PostgreSQL-only defaults: `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/queue/DatabaseNotificationQueue.java`, `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/dedup/JdbcDeduplicationStore.java`, and the migrations in `beacon-core/src/main/resources/db/beacon/`.
 - Optional alternative already present: `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/dedup/RedisDeduplicationStore.java`.
 - Not built yet: the starter itself. `beacon-spring-boot-starter` is still a scaffold, so a host cannot add Beacon as one dependency today.

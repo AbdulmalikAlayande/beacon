@@ -4,7 +4,7 @@ Rules for every Claude session in this repository. Rules and links only; the lin
 
 ## What Beacon is
 
-Beacon is a Spring Boot starter that sends push, SMS and email notifications from inside a host application: the host adds the dependency, implements `UserPreferenceResolver`, and calls `NotificationService.send()`. It promises no notification for work that rolled back, no duplicates, and no missed sends, using nothing beyond the host's own PostgreSQL. Java 21, Spring Boot 4.0.x, PostgreSQL 14+, Maven modules `beacon-api`, `beacon-core`, `beacon-spring-boot-starter`, `beacon-test`.
+Beacon is a Spring Boot starter that sends push, SMS and email notifications from inside a host application: the host adds the dependency, implements `UserPreferenceResolver`, and calls `NotificationService.send()`. It promises no notification for work that rolled back, no duplicate requests, and no missed sends, using nothing beyond the host's own PostgreSQL. The no-missed-sends promise is **Planned**: it holds once `send()` writes a request row (G-17, item 6). A crash right after a provider accepts a message can still send it twice (D-147). Java 21, Spring Boot 4.0.x, PostgreSQL 14+, Maven modules `beacon-api`, `beacon-core`, `beacon-spring-boot-starter`, `beacon-test`.
 
 Docs: decisions in [`docs/adr/`](docs/adr/README.md), status in [`docs/ROADMAP.md`](docs/ROADMAP.md), testing in [`docs/testing.md`](docs/testing.md), contributor rules in [`CONTRIBUTING.md`](CONTRIBUTING.md), and the full decision history (D-xxx decisions, G-xx gaps, O-xx open questions) in [`docs/archive/decision-register.md`](docs/archive/decision-register.md).
 
