@@ -42,5 +42,4 @@ Notifications are short texts with a few values filled in: a name, an amount, an
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/template/DefaultTemplateEngine.java`
 - `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/port/TemplateEngine.java`
 - Tests: `DefaultTemplateEngineTest` (25 tests).
-- Not yet true: `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/template/AdvancedTemplateEngine.java` still exists as an empty stub (register G-13).
 - Not built yet: the worker that calls the engine.

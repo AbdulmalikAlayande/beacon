@@ -71,16 +71,6 @@ public class RedisDeduplicationStore implements DeduplicationStore {
 		}
 	}
 
-	@Override
-	public boolean acquireDeliveryLock(String notificationId) {
-		// TODO: Implement delivery locking using SET NX EX with a lock TTL in worker phase
-		return false;
-	}
-
-	@Override
-	public void releaseDeliveryLock(String notificationId) {
-		// TODO: Implement delivery lock release in worker phase
-	}
 
 	private String formatKey(String idempotencyKey) {
 		return keyPrefix + idempotencyKey;

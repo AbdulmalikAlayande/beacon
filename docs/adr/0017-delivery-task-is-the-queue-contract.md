@@ -23,7 +23,7 @@ The default queue is a database table, but a host may replace it with Kafka, Rab
 - Any queue implementation can be swapped in without touching the code that builds tasks.
 - The database queue's bookkeeping columns stay private to it.
 - A failed `enqueue` throws, which rolls back the transaction that is writing the tasks; a failure cannot be silently ignored.
-- `enqueueDelayed` duplicates what `availableAt` already expresses. It is to be removed (register D-148).
+- The port has no `enqueueDelayed`, because `availableAt` already expresses a delay (register D-148).
 
 ## Alternatives rejected
 
@@ -39,5 +39,5 @@ The default queue is a database table, but a host may replace it with Kafka, Rab
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/queue/DatabaseNotificationQueue.java` (`enqueue` converts the task to an entity and sets `status` to `QUEUED`)
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/entity/DeliveryTaskEntity.java`
 - Tests: `DatabaseNotificationQueueTest` (`putIn_oneTask_savesOneRowWithAllFields`, `putIn_severalTasks_savesAll`, `putIn_null_rejectedClearly`); `NotificationIngestionTransactionalTest.queuedTask_carriesEveryField`.
-- Not yet true: `enqueueDelayed` and `enqueueDead` have empty bodies.
+- Not built yet: `enqueueDead` throws `UnsupportedOperationException` until item 9.
 - Not built yet: converting an entity back into a `DeliveryTask` (needed when claiming, ADR 0018).
