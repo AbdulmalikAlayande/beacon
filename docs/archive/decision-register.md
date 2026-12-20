@@ -135,6 +135,7 @@
 - **Status:** Accepted, partly in code (the short-term form). `beacon-core/src/test/resources/application-test.properties` sets `spring.flyway.table=beacon_flyway_schema_history`, confirmed by a test run on 2026-11-02. The final form is not built.
 - **Decision:** Beacon records its migrations in `beacon_flyway_schema_history`, not the host's `flyway_schema_history`. Short term: `spring.flyway.table` in test properties. Final: the starter runs its own Flyway instance, so the host's Flyway is never touched.
 - **Evidence:** Earlier test logs showed the default `public.flyway_schema_history` being used.
+- **Baseline (2026-12-20):** a host's database already has tables, so Beacon's Flyway needs `baselineVersion=0`. With the default of 1, V1 is skipped without an error. Set in the test properties; the starter must set it too (item 10).
 
 ### D-032 Two tables: a work queue and an audit trail
 - **Status:** Accepted, in code (`V1__init_beacon_schema.sql`).
@@ -151,8 +152,8 @@
 - **Rejected:** `UNIQUE (idempotency_key)`, which crashes the moment a user has two channels enabled.
 
 ### D-034 Partial index for polling
-- **Status:** Accepted, in code. `idx_notification_queue_poll ON notification_queue (available_at) WHERE status = 'QUEUED'`.
-- **Decided, not yet in code:** claiming goes by priority (D-146), so the index includes `priority_rank`.
+- **Status:** Accepted, in code. Since V3: `idx_notification_queue_claim ON notification_queue (priority_rank, available_at) WHERE status = 'QUEUED'`.
+- **Why `priority_rank` comes first:** claiming goes by priority (D-146).
 
 ### D-035 Enums are stored as strings
 - **Status:** Accepted, in code. Every `@Enumerated` uses `EnumType.STRING`, never `ORDINAL`.
@@ -280,13 +281,14 @@
 ### D-065 `send()` writes a request row in the host's transaction (transactional outbox)
 - **Status:** Accepted, not yet in code. Decided 2026-11-02 (was O-13). Supersedes D-050, D-051 and D-052; amends D-053, D-058, D-060 and D-064. Built as part of item 6.
 - **Decision:**
-  - `send()` validates, claims the idempotency key (unchanged), then inserts one request row in the host's transaction and returns. There is no event and no after-commit listener. The exact order is: validate, claim the key, derive the notification ID, insert the request row, return. Without a transaction, the insert simply commits on its own. The request row commits if and only if the host's work commits.
+  - `send()` validates, claims the idempotency key (unchanged), then inserts one request row in the host's transaction and returns. There is no event and no after-commit listener. The exact order is: validate, claim the key, derive the notification ID, insert the request row, return. The request row commits if and only if the host's work commits.
   - The request row stores: notification ID, idempotency key, user ID, type, priority as sent (may be null), preferred channels, encrypted context, `scheduledAt`, and `requestedAt` (the Clock's time inside `send()`).
   - Quiet hours and `availableAt` are measured from `scheduledAt` if given, otherwise from `requestedAt`, never from the time of expansion.
-  - A new migration adds the request table. Proposed name: `notification_request`.
+  - The request table is `notification_request` (migration V3).
+  - The key claim and the request row are written in one transaction. Without a host transaction, `send()` opens its own for both. Inside one, a duplicate must not mark it rollback-only.
   - The queue poller gets an expand step. Each request is locked with `FOR UPDATE SKIP LOCKED`, expanded and deleted in one transaction, so the lock covers the whole expansion (clarified 2026-12-20; an earlier wording had two transactions, which would have released the lock too early). The expansion does what the listener does today: resolve the user, resolve channels and priority, apply quiet hours, and fan out into channel tasks and status rows. A failure in that step is retried, not lost.
   - Each poller tick runs, in this order: recover stuck rows, expand request rows, then claim tasks. Each step is its own short transaction. Reason: a request expanded in a tick can be claimed in the same tick, so an OTP is not delayed by an extra poll interval. A busy tick spends time expanding before it delivers anything; that is acceptable at Beacon's scale, and the batch size (D-147) limits it.
-- **Why:** "No missed sends" is the promise Beacon exists to keep. Writing the request in the host's transaction means nothing can be lost between the host's commit and Beacon's write (G-17). Beacon cannot break the host's transaction, because the only work inside it is one insert. A failing user lookup is retried instead of losing the notification. Changing the design now, while item 6 is still being designed, costs far less than after the worker and providers are built on the current design.
+- **Why:** "No missed sends" is the promise Beacon exists to keep. Writing the request in the host's transaction means nothing can be lost between the host's commit and Beacon's write (G-17). Beacon does very little in the host's transaction: the key claim and one insert. A duplicate raises no error (D-140) and over-long values are rejected first, but a real database failure there still fails the host's transaction. A failing user lookup is retried instead of losing the notification. Changing the design now, while item 6 is still being designed, costs far less than after the worker and providers are built on the current design.
 - **Consequence:** Beacon's tables must share the host's database and transaction. This resolves O-16: no separate datasource.
 - **Unchanged:** D-072. The in-memory and Redis dedup stores still keep a key claimed after a host rollback; only the JDBC store's claim rolls back with the host.
 - **Rejected:**
@@ -657,8 +659,8 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 - **Why:** PostgreSQL aborts the whole transaction on any error, so catching the exception did not let the host commit.
 
 ### D-141 A key reused after its dedup claim has gone is a duplicate, not a failure
-- **Decision:** If the expand step finds that `notification_status` already holds the key and channel, that request ends as rejected and is never retried. Idempotency keys must never be reused.
-- **Why:** The dedup claim can expire, but the status history is permanent. Without this rule such a request row would fail and retry forever.
+- **Decision:** If the expand step finds that `notification_status` already holds the key, **on any channel**, that request ends as rejected and is never retried. Idempotency keys must never be reused.
+- **Why:** The dedup claim can expire, but the status history is permanent. Without this rule such a request row would fail and retry forever. Checking the key and the channel together is not enough: if the user has since switched from EMAIL to SMS, the same request would go out again by SMS (corrected in the review of #28).
 - **Known limit:** `send()` still returns `CREATED` for such a request, although nothing is sent. This must be documented for hosts.
 
 ### D-142 A failing expansion is retried, then kept as failed
@@ -670,7 +672,7 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 - **Why:** The host got `CREATED`, so there must be a record of why nothing was sent.
 
 ### D-144 Retry limit and backoff
-- **Decision:** 5 attempts. Exponential backoff starting at 30 seconds, doubling each time, capped at 1 hour, with jitter. Recovering a stuck task counts as an attempt.
+- **Decision:** 5 attempts in total, the first one included. Exponential backoff starting at 30 seconds, doubling each time, capped at 1 hour, with jitter. Recovering a stuck task counts as an attempt.
 
 ### D-145 What happens to a request row
 - **Decision:** Deleted in the same transaction as a successful expansion. Failed and rejected request rows are kept.
@@ -693,7 +695,7 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 
 ### D-148 Methods removed from the ports
 - **Status:** Accepted, in code (2026-12-20).
-- **Decision:** Remove `NotificationQueue.enqueueDelayed` (`availableAt` covers it) and `DeduplicationStore.acquireDeliveryLock` / `releaseDeliveryLock` (`SKIP LOCKED` and `PROCESSING` cover them). Remove `RABBITMQ`, `KAFKA` and `PULSAR` from `QueueType`. Methods that are not built throw `UnsupportedOperationException` instead of returning `null`.
+- **Decision:** Remove `NotificationQueue.enqueueDelayed` (`availableAt` covers it) and `DeduplicationStore.acquireDeliveryLock` / `releaseDeliveryLock` (`SKIP LOCKED`, `PROCESSING` and `claim_id` cover them). Remove `RABBITMQ`, `KAFKA` and `PULSAR` from `QueueType`. Methods that are not built throw `UnsupportedOperationException` instead of returning `null`.
 - **Why:** An enum value or a method is hard to take back once a release exposes it.
 
 ### D-149 The encryption key
@@ -702,7 +704,8 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 - **Why the AAD:** Ciphertext copied to another notification's row then fails to decrypt.
 
 ### D-150 Provider message IDs are stored
-- **Decision:** `notification_status` gets a nullable, indexed `provider_message_id`.
+- **Status:** Accepted; the column and index exist (V3), nothing writes them yet.
+- **Decision:** `notification_status` gets a nullable `provider_message_id`. A webhook is matched by the verified provider and that ID together. A provider adapter must return an ID that is unique within that provider; if it is only unique per account, the adapter adds the account to it.
 - **Why:** All channels of one notification share a notification ID, so a webhook could not be matched to a row without it.
 
 ### D-151 Values in email bodies are HTML-escaped

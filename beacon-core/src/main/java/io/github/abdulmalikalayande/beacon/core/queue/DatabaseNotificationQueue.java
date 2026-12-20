@@ -26,7 +26,6 @@ public class DatabaseNotificationQueue implements NotificationQueue {
 	
 	@Override
 	public void enqueue(@NonNull DeliveryTask task) {
-		// Upstream Gap G-43: DatabaseNotificationQueueTest expects ConstraintViolationException when task is null
 		if (task == null) {
 			throw new ConstraintViolationException("must not be null", Collections.emptySet());
 		}

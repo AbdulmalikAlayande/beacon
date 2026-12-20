@@ -4,10 +4,10 @@
 
 Push, SMS, and email — with idempotency, automatic retries, provider fallback, and zero required infrastructure. Add the starter, implement one interface, and send.
 
-[![Build](https://github.com/AbdulmalikAlayande/beacon/actions/workflows/ci.yml/badge.svg)](https://github.com/AbdulmalikAlayande/beacon/actions)
+[![Build](https://github.com/AbdulmalikAlayande/beacon/actions/workflows/maven.yml/badge.svg)](https://github.com/AbdulmalikAlayande/beacon/actions)
 [![Status: Active Development](https://img.shields.io/badge/status-active%20development-yellow)](https://github.com/AbdulmalikAlayande/beacon)
 
-> **Status:** Beacon is in active development. The core pipeline (ingestion, deduplication, database-backed queue, template engine) is built and tested. The queue poller and the provider adapters are not built yet, so nothing is delivered yet. The API contracts in `beacon-api` may still change until the first release.
+> **Status:** Beacon is in active development. **You cannot use it in an application yet.** Accepting a request, deduplication, writing to the database queue and the template engine are built and tested. The queue poller, the provider adapters, webhooks and the starter that wires everything together are not, so nothing is delivered. Parts marked **Planned** below describe the design, not working code. [`docs/ROADMAP.md`](docs/ROADMAP.md) has the exact status. The API contracts in `beacon-api` may still change until the first release.
 
 ---
 
@@ -23,15 +23,17 @@ The problems that show up in production:
 - The same event triggers twice under load and the user gets two OTPs.
 - Someone's asleep at 2 AM and gets a promotional email.
 
-Beacon is built specifically to handle all of these correctly, out of the box, without requiring you to stand up Kafka or Redis to do it.
+Beacon is being built specifically to handle all of these correctly, out of the box, without requiring you to stand up Kafka or Redis to do it.
 
 ---
 
 ## How it works
 
-When your application calls `notificationService.send(request)`, Beacon does not immediately write to a queue or call a provider. It publishes a Spring `ApplicationEvent` and returns an acknowledgement.
+When your application calls `notificationService.send(request)`, Beacon does not immediately write to a queue or call a provider. It publishes an internal event and returns an acknowledgement.
 
 A `@TransactionalEventListener(AFTER_COMMIT)` listener picks up the event after your transaction successfully commits. If your transaction rolls back — a failed payment, a constraint violation, anything — the notification is discarded automatically. No ghost notifications.
+
+This step is being replaced: `send()` will write one row in your transaction instead, so that a crash right after your commit cannot lose the notification ([ADR 0010](docs/adr/0010-send-writes-request-row-transactional-outbox.md)).
 
 The listener then:
 1. Resolves the user's contact details and channel preferences via your `UserPreferenceResolver`.
@@ -40,11 +42,15 @@ The listener then:
 4. Encrypts the template context before writing to the queue.
 5. Persists each task to the `notification_queue` table and writes an initial status record.
 
-A scheduled poller sweeps the queue using `SELECT FOR UPDATE SKIP LOCKED`, so multiple instances of your application can run without ever processing the same task twice. Workers render the template, check the suppression list, pick the right provider, and send. Failures retry with backoff. Exhausted retries go to a dead letter queue. Actual delivery is confirmed via provider webhooks.
+**Planned:** a scheduled poller sweeps the queue using `SELECT FOR UPDATE SKIP LOCKED`, so several instances of your application can share the work without two of them holding the same task. Workers check the suppression list, render the template, pick the right provider, and send. Failures retry with backoff. A task that runs out of attempts is kept as failed. Actual delivery is confirmed via provider webhooks.
+
+Delivery is at least once. If your application crashes in the moment between a provider accepting a message and Beacon recording it, that message can be sent twice.
 
 ---
 
 ## Quick start
+
+> **Planned.** This is how using Beacon will look. The starter is not built or published yet, and the property names may change.
 
 **1. Add the dependency**
 
@@ -52,7 +58,7 @@ A scheduled poller sweeps the queue using `SELECT FOR UPDATE SKIP LOCKED`, so mu
 <dependency>
     <groupId>io.github.abdulmalikalayande</groupId>
     <artifactId>beacon-spring-boot-starter</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.0.1-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -68,7 +74,10 @@ public class MyUserPreferenceResolver implements UserPreferenceResolver {
 
     @Override
     public NotificationPreference resolve(String userId) {
-        User user = userRepository.findById(userId).orElseThrow();
+        User user = userRepository.findById(userId).orElse(null);
+        if (user == null) {
+            return null;              // tells Beacon the user is unknown
+        }
         return new NotificationPreference(
             user.getId(),
             user.getEmail(),
@@ -90,14 +99,14 @@ public class MyUserPreferenceResolver implements UserPreferenceResolver {
 }
 ```
 
-**3. Configure your providers and database**
+**3. Configure your providers**
+
+Beacon uses your application's own database, so it has no database settings. Its tables must share your transaction.
 
 ```yaml
 beacon:
-  datasource:
-    url: jdbc:postgresql://localhost:5432/my_notifications_db
-    username: postgres
-    password: secret
+  encryption:
+    key: ${BEACON_ENCRYPTION_KEY}   # Base64, 32 bytes
 
   providers:
     sms:
@@ -137,7 +146,7 @@ public class PaymentService {
         // ... your payment logic ...
 
         notificationService.send(new NotificationRequest(
-            "payment-receipt-" + transactionId,   // idempotency key
+            "payment-receipt-" + transactionId,   // idempotency key: never reuse one for another event
             userId,
             NotificationType.PAYMENT_RECEIPT,
             NotificationPriority.HIGH,
@@ -145,13 +154,10 @@ public class PaymentService {
             Map.of("amount", amount.toString(), "currency", "NGN"),
             null                                   // send now
         ));
-        // Beacon waits for this transaction to commit before queuing anything.
         // If the transaction rolls back, nothing gets sent.
     }
 }
 ```
-
-That's it. Beacon handles the rest.
 
 ---
 
@@ -162,9 +168,9 @@ Beacon is a multi-module Maven project. You only need `beacon-spring-boot-starte
 | Module | Purpose |
 |---|---|
 | `beacon-api` | Pure Java contracts — enums, DTOs, interfaces, exceptions. No Spring dependency. This is what your IDE shows when you import Beacon. |
-| `beacon-core` | All the implementation — the queue, the workers, the dedup store, the template engine, the listener. |
-| `beacon-spring-boot-starter` | Autoconfiguration, `@EnableBeacon`, property binding. Wires everything together. |
-| `beacon-test` | Test fixtures for host applications — mock providers, in-memory queue, assertion utilities. |
+| `beacon-core` | All the implementation — the queue, the dedup stores, the template engine, the listener and, once built, the workers. |
+| `beacon-spring-boot-starter` | **Planned:** autoconfiguration and property binding. Wires everything together. |
+| `beacon-test` | **Planned:** test fixtures for host applications — mock providers, assertion utilities. |
 
 ---
 
@@ -174,7 +180,7 @@ Beacon owns:
 - The delivery pipeline from accepted request to provider call.
 - The `notification_queue` and `notification_status` tables (in their own Flyway history, isolated from your schema).
 - Deduplication, suppression, quiet hours, retries, and fallback.
-- Webhook endpoints for provider delivery callbacks.
+- Webhook endpoints for provider delivery callbacks (**Planned**).
 
 You own:
 - Your user data. Beacon never touches your tables.
@@ -182,14 +188,18 @@ You own:
 - One interface implementation: `UserPreferenceResolver`.
 
 Optionally, you can implement:
-- `TemplateResolver` — serve templates from your own database instead of classpath files.
-- `NotificationTypeRegistry` — define custom notification types and their priorities/channels.
-- `UserBatchSource` — power broadcast/batch notifications with your own user source.
+- `TemplateResolver` — serve templates from your own database instead of classpath files (**Planned**).
+- `NotificationTypeRegistry` — choose the priority and channels of each notification type.
+- `UserBatchSource` — power broadcast/batch notifications with your own user source (**Planned**).
 - Any `port/` interface — plug in your own queue backend, dedup store, or provider.
+
+Use an opaque ID as the user ID, not an email address or phone number: Beacon stores it as given.
 
 ---
 
 ## Webhook security
+
+> **Planned.** Not built yet.
 
 Beacon exposes webhook endpoints that providers (Twilio, SendGrid, Firebase) call to confirm delivery. Your Spring Security configuration likely blocks these by default.
 
@@ -210,7 +220,7 @@ This whitelists Beacon's webhook paths (`/notifications/webhooks/**`) while keep
 
 ## Default behaviour and pluggable alternatives
 
-Beacon is designed to require zero infrastructure beyond your PostgreSQL database.
+Beacon is designed to require zero infrastructure beyond your PostgreSQL database. The queue, both dedup stores and the template engine exist; the provider rows and the automatic wiring are **Planned**.
 
 | Concern | Default | Pluggable alternative |
 |---|---|---|
@@ -228,6 +238,8 @@ To switch to a pluggable backend, register a bean that implements the relevant p
 ---
 
 ## Notification lifecycle
+
+Everything from the poller onwards is **Planned**.
 
 ```
 Host calls send()
@@ -247,8 +259,8 @@ Poller (scheduled):
     → Hands batch to workers
 
 Worker (per task):
-    → Decrypts context
     → Suppression check (blocks if bounced/unsubscribed)
+    → Decrypts context
     → Renders template
     → Rate limiter acquire
     → Circuit breaker check (fails over to fallback if open)
@@ -263,8 +275,8 @@ On transient failure:
     → Sets available_at = now + backoff
     → Status: QUEUED (re-polled later)
 
-On permanent failure or max retries:
-    → Status: FAILED, moves to DLQ
+On permanent failure, or after 5 attempts:
+    → Status: FAILED, kept with the reason
 
 On webhook callback from provider:
     → Status: DELIVERED (or BOUNCED → suppression list updated)
@@ -284,10 +296,11 @@ On webhook callback from provider:
 | `ORDER_CONFIRMATION` | MEDIUM | EMAIL, PUSH |
 | `PROMO` | LOW | PUSH, EMAIL |
 | `ENGAGEMENT` | LOW | PUSH, EMAIL |
+| `CUSTOM` | MEDIUM | EMAIL |
 
-**HIGH** priority bypasses quiet hours. **LOW** priority respects them. **MEDIUM** respects quiet hours during sleeping hours only (configurable).
+**HIGH** and **MEDIUM** go out even during quiet hours. **LOW** waits until they end. HIGH will also be delivered before MEDIUM, and MEDIUM before LOW, when the queue is busy.
 
-Custom types are supported — implement `NotificationTypeRegistry` and return whatever priority and channels make sense for your domain.
+To change these defaults, implement `NotificationTypeRegistry` and return whatever priority and channels make sense for your domain.
 
 ---
 
@@ -303,14 +316,14 @@ Body: Hi ${customerName}, your order of ${itemCount} item(s) has been confirmed.
 
 If a placeholder key is missing from the context, Beacon logs a warning and leaves `${variable}` literally in the output — it does not crash or silently drop the field. This is deliberate: a visible `${orderId}` in a delivered message is loud and easy to catch in testing.
 
-Templates are loaded from classpath by default. To load from a database, CMS, or any other source, implement `TemplateResolver`.
+**Planned:** templates are loaded from the classpath by default. To load from a database, CMS, or any other source, implement `TemplateResolver`.
 
 ---
 
 ## Requirements
 
 - Java 21+
-- Spring Boot 3.2+
+- Spring Boot 4.0.x
 - PostgreSQL 14+ (required — the default queue uses `FOR UPDATE SKIP LOCKED`, which behaves differently on other databases)
 - Maven 3.8+
 
@@ -318,12 +331,14 @@ Templates are loaded from classpath by default. To load from a database, CMS, or
 
 ## What is not yet available
 
-Beacon is in active development. The following are planned but not yet shipped:
+- [ ] The queue poller and the workers
+- [ ] Provider adapters (Twilio, Termii, SendGrid, Mailgun, Firebase)
+- [ ] The starter: autoconfiguration and properties
+- [ ] Webhooks, the suppression list and delivery status lookup
+- [ ] Batch sends and cancelling a scheduled notification
+- [ ] Publication to Maven Central
 
-- [ ] Redis deduplication store
-- [ ] Scheduled/delayed send (the infrastructure is built, configuration is not yet wired)
-- [ ] Admin dashboard / DLQ inspection
-- [ ] Maven Central publication (available as SNAPSHOT only)
+The build order is in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ---
 

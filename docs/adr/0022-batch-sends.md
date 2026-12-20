@@ -28,4 +28,4 @@ The register records no rejected alternatives.
 ## In the code
 
 - Contracts: `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/request/BatchNotificationRequest.java`, `request/BatchAudience.java`, `enums/AudienceType.java`, `spi/UserBatchSource.java`, `service/NotificationService.java` (`sendBatch`).
-- Not built yet: `NotificationServiceImplementation.sendBatch` returns `null` (register G-08).
+- Not built yet: `NotificationServiceImplementation.sendBatch` throws `UnsupportedOperationException` (register G-08).
