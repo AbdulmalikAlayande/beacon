@@ -24,7 +24,7 @@ Whatever replaces it must not let Beacon break the host's own transaction: a not
   - `scheduledAt`;
   - `requestedAt`, the Clock's time inside `send()`.
 - Quiet hours and `availableAt` are measured from `scheduledAt` if given, otherwise from `requestedAt`, never from the time of expansion.
-- A new migration adds the request table. Proposed name: `notification_request`.
+- The request table is `notification_request` (migration V3). Its idempotency key is unique.
 - The queue poller expands request rows into channel tasks (ADR 0018). Expansion does what the listener does today: resolve the user, resolve channels and priority, apply quiet hours, and fan out into channel tasks and status rows. It runs in one transaction with marking the request expanded, and a failure is retried, not lost.
 - The order of work in `send()` becomes: validate, claim the key, derive the notification ID (ADR 0011), insert the request row, return `NotificationResponse` with status `CREATED`. The response is an acknowledgement, not "queued", because channel tasks only exist after expansion.
 
@@ -49,4 +49,4 @@ Whatever replaces it must not let Beacon break the host's own transaction: a not
 
 ## In the code
 
-Not built yet. The code still implements ADR 0029. This work is part of item 6: the request table, the `send()` change and the expand step come first, followed by claiming, stuck-row recovery and the poller.
+The table exists (`V3__create_notification_request.sql`). Nothing writes to it yet, and the code still implements ADR 0029. This work is part of item 6: the request table, the `send()` change and the expand step come first, followed by claiming, stuck-row recovery and the poller.

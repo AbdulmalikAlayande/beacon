@@ -53,7 +53,7 @@ The after-commit design is superseded by item 6's request table ([ADR 0029](adr/
 Decisions: [ADR 0010](adr/0010-send-writes-request-row-transactional-outbox.md), [ADR 0017](adr/0017-delivery-task-is-the-queue-contract.md), [ADR 0018](adr/0018-claiming-the-database-queue.md).
 
 - [x] `DatabaseNotificationQueue.enqueue`
-- [ ] Migration V3: `notification_request`, plus `priority_rank` and its index, and `provider_message_id`
+- [x] Migration V3: `notification_request`, plus `priority_rank` and its index, and `provider_message_id`
 - [ ] `send()` inserts the request row in the host's transaction; no event, no listener
 - [ ] The expand step: claim request rows with `SKIP LOCKED`, then expand each into channel tasks and status rows in one transaction with marking it expanded
 - [ ] Claim tasks: `claim(batchSize)` with `SKIP LOCKED`, setting `PROCESSING`
@@ -156,7 +156,7 @@ Every open gap from the decision register, as work items. Each line names the ga
 
 ### Tests
 
-- [ ] G-03 `DatabaseNotificationQueueTest` never clears `notification_queue`
+- [x] G-03 `DatabaseNotificationQueueTest` never cleared `notification_queue`
 - [x] G-42 `BeaconCoreConfigTest` failed because of G-02 (fixed in #23)
 - [x] G-43 `putIn_null_rejectedClearly` expected a validation error that nothing raised (fixed in #24)
 - [ ] G-44 Tests that pass for the wrong reason

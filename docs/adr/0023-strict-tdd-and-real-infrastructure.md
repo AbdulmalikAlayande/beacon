@@ -60,5 +60,5 @@ Beacon's guarantees (no notification after a rollback, no duplicates, no missed 
 - Tests: `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/`.
 - Test configuration: `beacon-core/src/test/resources/application-test.properties`, `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/config/BeaconCoreTestConfig.java`.
 - Redis container: `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/dedup/RedisDeduplicationStoreTest.java`.
-- Not yet true: known problems in the current tests are listed as register gaps G-03 and G-44 to G-50.
+- Not yet true: known problems in the current tests are listed as register gaps G-44 to G-50.
 - Not built yet: tests for crash and restart durability, provider failures and personal data masking, because the code they test does not exist yet.
