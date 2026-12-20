@@ -88,7 +88,7 @@ See `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/dedup/Re
 ## 5. Test layout
 
 - **All of Beacon's own tests live in `beacon-core/src/test`.** `beacon-test` is a separate module for host applications' tests; Beacon's tests never go there.
-- Tests mirror the production packages: `config/`, `crypto/`, `dedup/`, `entity/`, `listener/`, `queue/`, `repository/`, `resilience/`, `service/`, `template/`.
+- Tests mirror the production packages: `config/`, `crypto/`, `dedup/`, `entity/`, `expansion/`, `listener/`, `poller/`, `queue/`, `repository/`, `resilience/`, `service/`, `template/`.
 - The Spring test slices find `BeaconCoreApplication` as their configuration root.
 
 **Which kind of test to write:**
@@ -112,7 +112,7 @@ Every component must cover each category that applies to it. Coverage today:
 |---|---|---|
 | Concurrency | Start N threads with ready, start and done latches (`CountDownLatch`), so they really run at the same moment; assert exact counts | The same-key 20-thread races in `DefaultDeduplicationStoreTest`, `JdbcDeduplicationStoreTest`, `RedisDeduplicationStoreTest` and `NotificationServiceImplementationTest`; distinct-key races in the JDBC and Redis tests |
 | Transactional rollback | Run the code inside a `TransactionTemplate` that throws or is marked rollback-only; assert nothing was written | `NotificationIngestionTransactionalTest` |
-| Crash and restart durability | Write work, stop the component, start a new one, and assert the work is still done | Nothing yet (needs the queue poller, item 6) |
+| Crash and restart durability | Write work, stop the component, start a new one, and assert the work is still done | `QueuePollerIntegrationTest` (a task whose server died) |
 | Idempotency under a race | The concurrency pattern, with the same key | The same-key races listed above |
 | Provider failure paths | Simulate 429, 503, 400 and timeouts; assert a 429 never trips the circuit breaker | Nothing yet (needs providers, item 7) |
 | Time | Use the fixed Clock; test the exact boundary instants | `QuietHoursPolicyTest`, `NotificationIngestionTransactionalTest`, `NotificationServiceImplementationTest` |
