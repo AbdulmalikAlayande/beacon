@@ -683,7 +683,10 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 
 ### D-147 Poller settings
 - **Decision:** Batch size 50, a tick every 2 seconds, stuck after 5 minutes (exactly 5 minutes counts as stuck), all configurable. It runs on a Spring `TaskScheduler` and can be stopped; it does not use `@Scheduled`.
-- **Before each send,** the worker refreshes the task's `updated_at`, on the condition that the task is still `PROCESSING` under its own claim. If it is not, another server has taken the task and the worker skips it.
+- **Who holds a task:** every claim writes a new random `claim_id` on the rows it takes, and recovery clears it. Each later write by the worker (the refresh below, success, retry, dead letter) applies only where the row is still `PROCESSING` with that `claim_id`. If no row matches, another server has taken the task and the worker drops it.
+- **Before each send,** the worker refreshes the task's `updated_at` under that rule, and sends only if the refresh matched a row.
+- **Provider calls must time out well before the stuck timeout.** Otherwise a task could be recovered while its send is still running.
+- **Why a claim ID:** `PROCESSING` alone does not say whose claim it is. After a recovery and a second claim, the first worker's refresh would still match, and both would send (found in the review of #29).
 - **Why the refresh:** A batch is claimed together. With slow providers the last tasks could pass the timeout while still waiting, be recovered by another server, and be sent twice.
 - **Known limit:** A crash after the provider accepts a message and before Beacon records it still causes a second send. Documents must not promise that a duplicate delivery is impossible.
 
