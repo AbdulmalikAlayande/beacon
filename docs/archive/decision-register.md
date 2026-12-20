@@ -584,7 +584,7 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 - **G-32** `AesGcmContextEncryptor` does not convert Jackson exceptions from `writeValueAsBytes` and `readValue` to `NotificationException`, and binds no additional authenticated data, so a ciphertext copied to another row still decrypts. See D-064.
 - **G-33** The `NotificationType.PAYMENT_RECEIPT` Javadoc says "High priority"; the registry maps it to MEDIUM (D-063). **Fixed** (2026-12-20).
 - **G-34** The V1 migration comment calls `notification_queue` a "Transactional Outbox" that is "deleted when terminal", and test classes are named `OutboxPollerTest` and `TransactionalOutboxRepositoryTest`. D-032 chose "queue" over "outbox", and no code deletes rows yet.
-- **G-35** `DatabaseNotificationQueue.enqueue` and `NotificationStatusEntity.fromTask` always write `QUEUED`, even when `availableAt` is in the future. `DELAYED` is never written, and `CREATED` appears only in the response. See O-14.
+- **G-35** `DatabaseNotificationQueue.enqueue` and `NotificationStatusEntity.fromTask` always write `QUEUED`, even when `availableAt` is in the future. `DELAYED` is never written, and `CREATED` appears only in the response. See O-14. **Resolved** (2026-12-20): intended, see D-156.
 
 ### 13.3 Gaps added on 2026-11-02: build and packaging
 
@@ -633,6 +633,7 @@ Section 15 has each decision in full. All are decided; none is built yet unless 
 - **O-06** The encryption key. **Resolved:** D-149.
 - **O-07** Retention for `deduplication_store`. **Resolved:** 30 days by default (D-154).
 - **O-08** The delivery-lock methods. **Resolved:** remove them (D-148).
+- **O-14** `DELAYED` and `CREATED`. **Resolved:** D-156.
 - **O-15** Cross-channel fallback. **Resolved:** not in the first version (D-155).
 - **O-17** Explicit channels. **Resolved:** the host's choice wins (D-153).
 - **O-19** Retrying a failing expansion. **Resolved:** D-142.
@@ -643,7 +644,6 @@ Section 15 has each decision in full. All are decided; none is built yet unless 
 
 ### 14.3 Still open
 
-- **O-14** Should a task held by quiet hours or `scheduledAt` show `DELAYED`, and should `CREATED` ever be written? Today `QUEUED` is the only status written, and `CREATED` appears only in the `send()` response (G-35).
 - **O-18** Which licence does Beacon use? The `LICENSE` file is GPL-3.0; the old README said Apache License 2.0 (G-51).
 
 ---
@@ -716,3 +716,8 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 
 ### D-155 Deferred
 - Batch sends stay planned for item 13. Cross-channel fallback is not in the first version.
+
+### D-156 No `DELAYED` status
+- **Status:** Accepted, in code (2026-12-20).
+- **Decision:** A task held by quiet hours or a schedule is `QUEUED`; `available_at` says when it goes out. `DELAYED` is removed from `NotificationStatus`. `CREATED` appears only in the `send()` response.
+- **Why:** A second status would have to be kept in step with `available_at`.
