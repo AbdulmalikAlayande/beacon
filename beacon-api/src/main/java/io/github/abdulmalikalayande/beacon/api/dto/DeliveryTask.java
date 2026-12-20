@@ -25,7 +25,7 @@ import java.util.UUID;
  * @param encryptedContext the template context, encrypted at rest
  * @param retryCount       how many delivery attempts have been made so far
  * @param createdAt        when this task was created
- * @param availableAt      when this task should be delivered, or {@code null} for now
+ * @param availableAt      the earliest time this task may be delivered, never {@code null}
  */
 public record DeliveryTask(
         UUID taskId,

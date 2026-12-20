@@ -37,7 +37,7 @@ public interface NotificationService {
     NotificationResponse send(@NotNull NotificationRequest request);
 
     /**
-     * Accept a batch notification targeting many users.
+     * Accept a batch notification targeting many users. <b>Not supported yet.</b>
      *
      * <p>Recipients are resolved according to the request's audience. For large
      * audiences, Beacon pages through users in chunks rather than loading them
@@ -47,22 +47,25 @@ public interface NotificationService {
      * @return an acknowledgement for the accepted batch
      * @throws jakarta.validation.ConstraintViolationException
      *         if the request fails validation
+     * @throws UnsupportedOperationException until this is built
      */
     NotificationResponse sendBatch(BatchNotificationRequest request);
 
     /**
-     * Look up the current tracking record for a notification.
+     * Look up the current tracking record for a notification. <b>Not supported yet.</b>
      *
      * @param notificationId the id returned at acceptance time
      * @return the current status record, or {@code null} if unknown
+     * @throws UnsupportedOperationException until this is built
      */
     NotificationStatusRecord getStatus(String notificationId);
 
     /**
-     * Cancel a notification that was scheduled for future delivery and has not
+     * <b>Not supported yet.</b> Cancel a notification that was scheduled for future delivery and has not
      * yet been dispatched. No-op if it has already been sent or does not exist.
      *
      * @param notificationId the id of the scheduled notification
+     * @throws UnsupportedOperationException until this is built
      */
     void cancelScheduled(String notificationId);
 }

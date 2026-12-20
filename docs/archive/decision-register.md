@@ -318,9 +318,8 @@
 - **Decision:** This is documented as a limitation of the in-memory and Redis stores. No compensation is built. No test yet documents the behaviour of those two stores (G-50).
 
 ### D-073 The delivery lock on `DeduplicationStore`
-- **Status:** Open.
-- **Facts:** `acquireDeliveryLock` and `releaseDeliveryLock` are stubs in all three stores. The old spec had workers take a Redis `SETNX` lock per notification. With the database queue, `FOR UPDATE SKIP LOCKED` plus the `PROCESSING` status already guarantee that only one worker holds a task.
-- **Decided:** remove the lock methods from the port (D-148).
+- **Status:** Resolved, in code (2026-12-20): removed, see D-148.
+- **Facts (before removal):** `acquireDeliveryLock` and `releaseDeliveryLock` were stubs in all three stores. The old spec had workers take a Redis `SETNX` lock per notification. With the database queue, `FOR UPDATE SKIP LOCKED` plus the `PROCESSING` status already guarantee that only one worker holds a task.
 
 ---
 
@@ -335,7 +334,7 @@
   - Values are escaped with `quoteReplacement`, so `$` and `\` in values are literal, and values are never expanded again.
   - Subject (email), title (push) and body are rendered separately. The destination is chosen by channel: phone for SMS, email for EMAIL, push token for PUSH.
 - **Rejected:** Thymeleaf (too heavy for a library); a lexer, parser and syntax-tree engine with loops and conditions (more than notifications need).
-- **`AdvancedTemplateEngine`:** delete it (decided 2026-11-02, was O-12). It is still in the code (G-13).
+- **`AdvancedTemplateEngine`:** delete it (decided 2026-11-02, was O-12). Deleted on 2026-12-20 (G-13).
 - **Open:** A null channel currently throws a raw `NullPointerException` (considered changing it to `NotificationException`).
 
 ### D-081 Rendering happens at the worker, not at enqueue
@@ -553,12 +552,12 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 - **G-05** `encryptContext` returns `null`, so the context never reaches the worker (D-064 not applied). **Fixed** (`AesGcmContextEncryptor`, listener line 67). The key is not wired yet (O-06, now D-149).
 - **G-06** Quiet hours are not applied (D-061 not applied). **Fixed** (`QuietHoursPolicy`).
 - **G-07** Flyway uses the default history table (D-031 not applied). **Fixed for tests** (`application-test.properties`); the final form of D-031 is not built.
-- **G-08** `sendBatch`, `getStatus` and `cancelScheduled` return `null` or do nothing. *Still open* (`NotificationServiceImplementation.java:55`, `:60`, `:64-66`).
+- **G-08** `sendBatch`, `getStatus` and `cancelScheduled` return `null` or do nothing. *Still open* (`NotificationServiceImplementation.java:55`, `:60`, `:64-66`). Since 2026-12-20 they throw `UnsupportedOperationException`.
 - **G-09** `NotificationStatusEntity.equals` throws a `NullPointerException` when `id` is still null (before save). **Fixed** (2026-12-19). `DeliveryTaskEntity.equals` had a related bug, fixed at the same time: two tasks without an ID counted as equal.
 - **G-10** `JdbcDeduplicationStore` logs a normal duplicate at ERROR level, with a stack trace. **Fixed** (2026-12-19): a duplicate is logged at DEBUG, without the key or a stack trace.
 - **G-11** `beacon-core` depends on `spring-boot-starter-webmvc`, which drags a web stack into every host. Resolution decided in D-019. **Fixed** (2026-12-20).
 - **G-12** Every module (all four) contains a Spring Initializr `@SpringBootApplication` class, an `application.properties`, `HELP.md` and `spring-boot-maven-plugin`. Resolution decided in D-018. **Fixed** (2026-12-20).
-- **G-13** `AdvancedTemplateEngine` is an empty stub. *Still open.* Decided: delete it (D-080).
+- **G-13** `AdvancedTemplateEngine` is an empty stub. Decided: delete it (D-080). **Fixed** (2026-12-20): deleted.
 - **G-14** README states Spring Boot 3.2+; the build uses 4.0.6. *Still open.* Documentation gap, not a code finding: fixed by the README rewrite in Phase 3 of the documentation rebuild.
 - **G-15** `deduplication_store` has no cleanup. *Still open* (O-07, now D-154).
 - **G-16** The listener class still carries a `//todo: To implement tests for this class.` comment, although `NotificationIngestionTransactionalTest` now covers it. **Fixed** (2026-12-19): the comment was removed.
@@ -581,9 +580,9 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 - **G-30** The `notification_status` indexes have no recorded decision. `idx_notification_status_failed` and `idx_notification_status_processing` are on `(status)`, which does not support the time-range queries they are meant for.
 - **G-31** No CHECK constraints on the enum columns (`status`, `channel`, `type`, `priority`, `provider`) in either table.
 - **G-32** `AesGcmContextEncryptor` does not convert Jackson exceptions from `writeValueAsBytes` and `readValue` to `NotificationException`, and binds no additional authenticated data, so a ciphertext copied to another row still decrypts. See D-064.
-- **G-33** The `NotificationType.PAYMENT_RECEIPT` Javadoc says "High priority"; the registry maps it to MEDIUM (D-063).
+- **G-33** The `NotificationType.PAYMENT_RECEIPT` Javadoc says "High priority"; the registry maps it to MEDIUM (D-063). **Fixed** (2026-12-20).
 - **G-34** The V1 migration comment calls `notification_queue` a "Transactional Outbox" that is "deleted when terminal", and test classes are named `OutboxPollerTest` and `TransactionalOutboxRepositoryTest`. D-032 chose "queue" over "outbox", and no code deletes rows yet.
-- **G-35** `DatabaseNotificationQueue.enqueue` and `NotificationStatusEntity.fromTask` always write `QUEUED`, even when `availableAt` is in the future. `DELAYED` is never written, and `CREATED` appears only in the response. See O-14.
+- **G-35** `DatabaseNotificationQueue.enqueue` and `NotificationStatusEntity.fromTask` always write `QUEUED`, even when `availableAt` is in the future. `DELAYED` is never written, and `CREATED` appears only in the response. See O-14. **Resolved** (2026-12-20): intended, see D-156.
 
 ### 13.3 Gaps added on 2026-11-02: build and packaging
 
@@ -632,6 +631,7 @@ Section 15 has each decision in full. All are decided; none is built yet unless 
 - **O-06** The encryption key. **Resolved:** D-149.
 - **O-07** Retention for `deduplication_store`. **Resolved:** 30 days by default (D-154).
 - **O-08** The delivery-lock methods. **Resolved:** remove them (D-148).
+- **O-14** `DELAYED` and `CREATED`. **Resolved:** D-156.
 - **O-15** Cross-channel fallback. **Resolved:** not in the first version (D-155).
 - **O-17** Explicit channels. **Resolved:** the host's choice wins (D-153).
 - **O-19** Retrying a failing expansion. **Resolved:** D-142.
@@ -642,7 +642,6 @@ Section 15 has each decision in full. All are decided; none is built yet unless 
 
 ### 14.3 Still open
 
-- **O-14** Should a task held by quiet hours or `scheduledAt` show `DELAYED`, and should `CREATED` ever be written? Today `QUEUED` is the only status written, and `CREATED` appears only in the `send()` response (G-35).
 - **O-18** Which licence does Beacon use? The `LICENSE` file is GPL-3.0; the old README said Apache License 2.0 (G-51).
 
 ---
@@ -691,6 +690,7 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 - **Known limit:** A crash after the provider accepts a message and before Beacon records it still causes a second send. Documents must not promise that a duplicate delivery is impossible.
 
 ### D-148 Methods removed from the ports
+- **Status:** Accepted, in code (2026-12-20).
 - **Decision:** Remove `NotificationQueue.enqueueDelayed` (`availableAt` covers it) and `DeduplicationStore.acquireDeliveryLock` / `releaseDeliveryLock` (`SKIP LOCKED` and `PROCESSING` cover them). Remove `RABBITMQ`, `KAFKA` and `PULSAR` from `QueueType`. Methods that are not built throw `UnsupportedOperationException` instead of returning `null`.
 - **Why:** An enum value or a method is hard to take back once a release exposes it.
 
@@ -718,3 +718,8 @@ Agreed with Abdulmalik before item 6. Unless an entry says otherwise, each is **
 
 ### D-155 Deferred
 - Batch sends stay planned for item 13. Cross-channel fallback is not in the first version.
+
+### D-156 No `DELAYED` status
+- **Status:** Accepted, in code (2026-12-20).
+- **Decision:** A task held by quiet hours or a schedule is `QUEUED`; `available_at` says when it goes out. `DELAYED` is removed from `NotificationStatus`. `CREATED` appears only in the `send()` response.
+- **Why:** A second status would have to be kept in step with `available_at`.

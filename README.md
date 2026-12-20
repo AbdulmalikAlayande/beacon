@@ -7,7 +7,7 @@ Push, SMS, and email — with idempotency, automatic retries, provider fallback,
 [![Build](https://github.com/AbdulmalikAlayande/beacon/actions/workflows/ci.yml/badge.svg)](https://github.com/AbdulmalikAlayande/beacon/actions)
 [![Status: Active Development](https://img.shields.io/badge/status-active%20development-yellow)](https://github.com/AbdulmalikAlayande/beacon)
 
-> **Status:** Beacon is in active development. The core pipeline (ingestion, deduplication, database-backed queue, template engine) is built and tested. Provider adapters and the pluggable queue backends (Kafka, RabbitMQ) are in progress. The API contracts in `beacon-api` are stable. Internal implementation details may still change.
+> **Status:** Beacon is in active development. The core pipeline (ingestion, deduplication, database-backed queue, template engine) is built and tested. The queue poller and the provider adapters are not built yet, so nothing is delivered yet. The API contracts in `beacon-api` may still change until the first release.
 
 ---
 
@@ -214,7 +214,7 @@ Beacon is designed to require zero infrastructure beyond your PostgreSQL databas
 
 | Concern | Default | Pluggable alternative |
 |---|---|---|
-| Queue | Database-backed (`notification_queue` table, `FOR UPDATE SKIP LOCKED`) | Kafka, RabbitMQ, Pulsar |
+| Queue | Database-backed (`notification_queue` table, `FOR UPDATE SKIP LOCKED`) | Your own `NotificationQueue` bean |
 | Deduplication | Database unique constraint | Redis (`SETNX`) |
 | Template engine | `${variable}` substitution | Implement `TemplateResolver` for any engine |
 | SMS primary | Twilio | Any `NotificationProvider` implementation |
@@ -320,8 +320,6 @@ Templates are loaded from classpath by default. To load from a database, CMS, or
 
 Beacon is in active development. The following are planned but not yet shipped:
 
-- [ ] Kafka queue backend
-- [ ] RabbitMQ queue backend
 - [ ] Redis deduplication store
 - [ ] Scheduled/delayed send (the infrastructure is built, configuration is not yet wired)
 - [ ] Admin dashboard / DLQ inspection
