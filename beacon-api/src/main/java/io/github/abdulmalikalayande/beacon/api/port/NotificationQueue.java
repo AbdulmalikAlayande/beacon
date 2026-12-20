@@ -1,8 +1,6 @@
 package io.github.abdulmalikalayande.beacon.api.port;
 
 import io.github.abdulmalikalayande.beacon.api.dto.DeliveryTask;
-import org.jspecify.annotations.NonNull;
-import org.springframework.validation.annotation.Validated;
 
 import java.time.Instant;
 
@@ -19,9 +17,9 @@ public interface NotificationQueue {
     /**
      * Enqueue a task for delivery as soon as a worker is available.
      *
-     * @param task the delivery task
+     * @param task the delivery task, never {@code null}
      */
-    void enqueue(@NonNull DeliveryTask task);
+    void enqueue(DeliveryTask task);
 
     /**
      * Enqueue a task to become eligible for delivery only at or after the given

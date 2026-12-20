@@ -114,19 +114,19 @@ Every open gap from the decision register, as work items. Each line names the ga
 
 ### Production code and schema
 
-- [ ] G-01 `beacon-api` depends on Spring (POM, `BeaconApiApplication`, an unused `@Validated` import)
+- [x] G-01 `beacon-api` depends on Spring (POM, `BeaconApiApplication`, an unused `@Validated` import)
 - [x] G-02 The queue bean was declared twice (fixed in #23)
 - [ ] G-08 `sendBatch`, `getStatus` and `cancelScheduled` are stubs
 - [x] G-09 `NotificationStatusEntity.equals` threw when the ID was null
 - [x] G-10 `JdbcDeduplicationStore` logged a normal duplicate at ERROR with a stack trace
-- [ ] G-11 `beacon-core` depends on `spring-boot-starter-webmvc`
-- [ ] G-12 Initializr classes, `application.properties` and `spring-boot-maven-plugin` in every module
+- [x] G-11 `beacon-core` depends on `spring-boot-starter-webmvc`
+- [x] G-12 Initializr classes, `application.properties` and `spring-boot-maven-plugin` in every module
 - [ ] G-13 `AdvancedTemplateEngine` is an empty stub
 - [ ] G-15 `deduplication_store` has no cleanup
 - [x] G-16 Stale `//todo` in the listener
 - [ ] G-17 A listener failure after commit loses the notification (closed by item 6)
 - [ ] G-18 No beans for the service, listener, dedup stores, encryptor, registry or template engine (item 10)
-- [ ] G-19 `beacon-api` and the starter use the wrong groupId
+- [x] G-19 `beacon-api` and the starter use the wrong groupId
 - [ ] G-20 `DeliveryTaskEntity` does not implement `Persistable`, so every insert runs a select first
 - [ ] G-21 The in-memory dedup store enforces retention only when full
 - [x] G-22 A null `enabledChannels` threw a `NullPointerException` in the listener
@@ -146,12 +146,12 @@ Every open gap from the decision register, as work items. Each line names the ga
 
 ### Build and packaging
 
-- [ ] G-36 The root POM sets the compiler to source and target 6
-- [ ] G-37 Only `beacon-core` inherits the root POM; the starter and `beacon-test` depend on no Beacon module
-- [ ] G-38 The root `mvnw` and `mvnw.cmd` contain unfilled placeholders, and the wrapper jar is gitignored
-- [ ] G-39 Testcontainers is pinned to 1.21.4 while the comment says 2.x
-- [ ] G-40 `beacon-core`'s `application.properties` would land on hosts' classpath
-- [ ] G-41 `beacon-core` hard-codes the `beacon-api` version
+- [x] G-36 The root POM sets the compiler to source and target 6
+- [x] G-37 Only `beacon-core` inherits the root POM; the starter and `beacon-test` depend on no Beacon module
+- [x] G-38 The root `mvnw` and `mvnw.cmd` contain unfilled placeholders, and the wrapper jar is gitignored
+- [x] G-39 Testcontainers is pinned to 1.21.4 while the comment says 2.x
+- [x] G-40 `beacon-core`'s `application.properties` would land on hosts' classpath
+- [x] G-41 `beacon-core` hard-codes the `beacon-api` version
 - [ ] G-51 The licence is not settled (O-18)
 
 ### Tests

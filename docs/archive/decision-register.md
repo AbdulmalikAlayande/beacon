@@ -57,13 +57,13 @@
   - `beacon-spring-boot-starter`: auto-configuration, properties, webhook security wiring.
   - `beacon-test`: test fixtures for host applications (not where Beacon's own tests live).
 - **Dependency direction:** `core` depends on `api`; `starter` depends on `core`; `beacon-test` depends on `api` and `core`. Nothing depends on `starter` except host applications.
-- **Current state of the POMs:** only `core → api` exists. The starter does not depend on `core`, and `beacon-test` depends on no Beacon module (G-37).
+- **Current state of the POMs:** in place since 2026-12-20. Every module inherits the root POM.
 
 ### D-011 `beacon-api` has no Spring dependency
-- **Status:** Accepted, **violated** (see Known Gaps G-01).
+- **Status:** Accepted, in code (2026-12-20).
 - **Decision:** `beacon-api` is plain Java 21. Its only allowed dependency is `jakarta.validation-api` (the specification jar, not an implementation).
 - **Why:** Contracts must be usable without dragging Spring into anything that only needs the types.
-- **Current violations:** `beacon-api/pom.xml` pulls `spring-boot-starter` and `hibernate-validator`; `BeaconApiApplication` is a `@SpringBootApplication` class; `NotificationQueue` imports Spring's `@Validated` (line 5) but never applies it.
+- **Enforced by:** a Maven Enforcer rule in `beacon-api/pom.xml` that fails the build on any other dependency (2026-12-20).
 
 ### D-012 The API declares validation; the core runs it
 - **Status:** Accepted, in code.
@@ -94,17 +94,16 @@
 - **Current state:** only the `Clock` bean and the `DatabaseNotificationQueue` bean are registered. Nothing in `src/main` registers the service, the listener, a dedup store, the encryptor, the registry or a template engine, so Beacon cannot yet run inside a host (G-18).
 
 ### D-017 Coordinates
-- **Status:** Accepted, **violated** (see G-19).
+- **Status:** Accepted, in code (2026-12-20).
 - **Decision:** GroupId `io.github.abdulmalikalayande` for every module, base package `io.github.abdulmalikalayande.beacon`. Confirmed 2026-11-02.
-- **Current violation:** `beacon-api` and `beacon-spring-boot-starter` use groupId `io.github.abdulmalikalayande.beacon`. The base package is correct everywhere.
 
 ### D-018 Library modules are plain jars
-- **Status:** Accepted, not yet in code (G-12). Decided 2026-11-02 (was O-10).
+- **Status:** Accepted, in code since 2026-12-20. Decided 2026-11-02 (was O-10).
 - **Decision:** `BeaconCoreApplication` moves to `beacon-core/src/test`, where the test slices use it as their configuration root. The other three Initializr `@SpringBootApplication` classes are deleted together with their `application.properties`. `spring-boot-maven-plugin` is removed from the library modules.
 - **Why:** The plugin repackages each jar as an executable application, which breaks it as a dependency. Initializr classes and `application.properties` do not belong in a library, and core's `application.properties` would otherwise land on every host's classpath.
 
 ### D-019 The web dependency belongs to the starter
-- **Status:** Accepted, not yet in code (G-11). Decided 2026-11-02 (was O-11).
+- **Status:** Accepted, in code since 2026-12-20. Decided 2026-11-02 (was O-11).
 - **Decision:** `spring-boot-starter-webmvc` is removed from `beacon-core`. It is added to `beacon-spring-boot-starter` when webhooks are built.
 - **Why:** `beacon-core` has no web code, and the dependency drags a web stack into every host.
 
@@ -547,7 +546,7 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 
 ### 13.1 Gaps listed on 2026-11-01
 
-- **G-01** `beacon-api` depends on Spring: the POM pulls `spring-boot-starter` and `hibernate-validator`, `BeaconApiApplication` exists, and `NotificationQueue` imports Spring's `@Validated` (never applied). Breaks D-011. *Still open.*
+- **G-01** `beacon-api` depends on Spring: the POM pulls `spring-boot-starter` and `hibernate-validator`, `BeaconApiApplication` exists, and `NotificationQueue` imports Spring's `@Validated` (never applied). Breaks D-011. **Fixed** (2026-12-20).
 - **G-02** The queue bean placement breaks D-097. `BeaconQueueConfig` was in `src/main`, but `BeaconCoreConfig.java:29-34` still declared the same bean, so there were two `databaseNotificationQueue` definitions and only one checked `beacon.queue.type`. **Fixed** (2026-11-02): the method was removed from `BeaconCoreConfig`; see D-097 for the `beacon.queue.type` condition that went with it.
 - **G-03** `DatabaseNotificationQueueTest` never clears `notification_queue`, so the row count in "several tasks" depends on test order. *Still open:* `tearDown` is empty (line 55).
 - **G-04** A request without priority fails after commit (D-059 not applied). **Fixed** (listener `resolvePriority`).
@@ -557,8 +556,8 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 - **G-08** `sendBatch`, `getStatus` and `cancelScheduled` return `null` or do nothing. *Still open* (`NotificationServiceImplementation.java:55`, `:60`, `:64-66`).
 - **G-09** `NotificationStatusEntity.equals` throws a `NullPointerException` when `id` is still null (before save). **Fixed** (2026-12-19). `DeliveryTaskEntity.equals` had a related bug, fixed at the same time: two tasks without an ID counted as equal.
 - **G-10** `JdbcDeduplicationStore` logs a normal duplicate at ERROR level, with a stack trace. **Fixed** (2026-12-19): a duplicate is logged at DEBUG, without the key or a stack trace.
-- **G-11** `beacon-core` depends on `spring-boot-starter-webmvc`, which drags a web stack into every host. *Still open.* Resolution decided in D-019.
-- **G-12** Every module (all four) contains a Spring Initializr `@SpringBootApplication` class, an `application.properties`, `HELP.md` and `spring-boot-maven-plugin`. *Still open.* Resolution decided in D-018.
+- **G-11** `beacon-core` depends on `spring-boot-starter-webmvc`, which drags a web stack into every host. Resolution decided in D-019. **Fixed** (2026-12-20).
+- **G-12** Every module (all four) contains a Spring Initializr `@SpringBootApplication` class, an `application.properties`, `HELP.md` and `spring-boot-maven-plugin`. Resolution decided in D-018. **Fixed** (2026-12-20).
 - **G-13** `AdvancedTemplateEngine` is an empty stub. *Still open.* Decided: delete it (D-080).
 - **G-14** README states Spring Boot 3.2+; the build uses 4.0.6. *Still open.* Documentation gap, not a code finding: fixed by the README rewrite in Phase 3 of the documentation rebuild.
 - **G-15** `deduplication_store` has no cleanup. *Still open* (O-07, now D-154).
@@ -568,7 +567,7 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 
 - **G-17** A notification can be lost at ingestion while its key stays claimed. `send()` claims the idempotency key before the listener runs. If the after-commit listener throws (for example, the database is unavailable), nothing is queued and a retry with the same key is rejected as a duplicate; with the JDBC store the claim has already committed with the host's transaction. Without a transaction the listener runs inline, so its exception reaches the caller and the key stays claimed. See D-050. Closed when D-065 is built (item 6).
 - **G-18** Nothing in `src/main` registers the service, the listener, a dedup store, the encryptor, the type registry or a template engine as beans. Beacon cannot yet run inside a host application. See D-016.
-- **G-19** `beacon-api` and `beacon-spring-boot-starter` use groupId `io.github.abdulmalikalayande.beacon`; the decision is `io.github.abdulmalikalayande` for every module. Breaks D-017.
+- **G-19** `beacon-api` and `beacon-spring-boot-starter` use groupId `io.github.abdulmalikalayande.beacon`; the decision is `io.github.abdulmalikalayande` for every module. Breaks D-017. **Fixed** (2026-12-20).
 - **G-20** `DeliveryTaskEntity` does not implement `Persistable` and has no `@Version`, so `deliveryTaskRepository.save()` in `DatabaseNotificationQueue.enqueue` calls `merge()` and runs a select before every insert. See D-038.
 - **G-21** `DefaultDeduplicationStore` enforces its one-hour retention only when the map is full (line 62), and `isSeen` ignores expiry (line 111). Below capacity, a key older than one hour is still rejected. The size check and eviction are not atomic (the code's own comments say so). See D-071.
 - **G-22** `NotificationRequestedEventListener` line 96 calls `channels.retainAll(preference.enabledChannels())`, which throws a `NullPointerException` when the host returns a null `enabledChannels`. **Fixed** (2026-12-19): a null is treated as no enabled channels, so nothing is queued.
@@ -588,12 +587,12 @@ Every gap below is a code finding for Abdulmalik to fix, except G-14, which is a
 
 ### 13.3 Gaps added on 2026-11-02: build and packaging
 
-- **G-36** The root `pom.xml` sets `maven-compiler-plugin` to `<source>6</source><target>6</target>` (lines 66-67). The parent's `release=21` overrides it today, but it contradicts Java 21.
-- **G-37** Only `beacon-core` inherits the root POM; the other three modules use `spring-boot-starter-parent` directly. The starter does not depend on `beacon-core`, and `beacon-test` depends on no Beacon module. See D-010.
-- **G-38** The root `mvnw` and `mvnw.cmd` contain unfilled `@@project.version@@` placeholders (`mvnw:22`, `:223`, `:225`; `mvnw.cmd:21`, `:122`, `:136`), and the wrapper jar they fall back on is gitignored (`.gitignore:3`). Not tested on a fresh clone.
-- **G-39** Testcontainers is pinned to 1.21.4 (`beacon-core/pom.xml:83`, `:94`) while the comment at line 79 says "Testcontainers 2.x".
-- **G-40** `beacon-core/src/main/resources/application.properties` (`spring.application.name`, `spring.jpa.hibernate.ddl-auto=validate`) would land on every host's classpath. Covered by D-018.
-- **G-41** `beacon-core/pom.xml` hard-codes the `beacon-api` version (`0.0.1-SNAPSHOT`) instead of `${project.version}`.
+- **G-36** The root `pom.xml` sets `maven-compiler-plugin` to `<source>6</source><target>6</target>` (lines 66-67). The parent's `release=21` overrides it today, but it contradicts Java 21. **Fixed** (2026-12-20).
+- **G-37** Only `beacon-core` inherits the root POM; the other three modules use `spring-boot-starter-parent` directly. The starter does not depend on `beacon-core`, and `beacon-test` depends on no Beacon module. See D-010. **Fixed** (2026-12-20).
+- **G-38** The root `mvnw` and `mvnw.cmd` contain unfilled `@@project.version@@` placeholders (`mvnw:22`, `:223`, `:225`; `mvnw.cmd:21`, `:122`, `:136`), and the wrapper jar they fall back on is gitignored (`.gitignore:3`). Not tested on a fresh clone. **Fixed** (2026-12-20).
+- **G-39** Testcontainers is pinned to 1.21.4 (`beacon-core/pom.xml:83`, `:94`) while the comment at line 79 says "Testcontainers 2.x". **Fixed** (2026-12-20).
+- **G-40** `beacon-core/src/main/resources/application.properties` (`spring.application.name`, `spring.jpa.hibernate.ddl-auto=validate`) would land on every host's classpath. Covered by D-018. **Fixed** (2026-12-20).
+- **G-41** `beacon-core/pom.xml` hard-codes the `beacon-api` version (`0.0.1-SNAPSHOT`) instead of `${project.version}`. **Fixed** (2026-12-20).
 - **G-51** The licence is not settled. The `LICENSE` file is the GNU General Public License version 3, but the old README states Apache License 2.0 (its badge and its License section), and every POM has an empty `<license/>` element. No document states a licence until O-18 is decided.
 
 ### 13.4 Gaps added on 2026-11-02: tests
