@@ -32,14 +32,13 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - Several application instances can poll at once without waiting for each other or claiming the same row.
 - No transaction stays open during a slow provider call; the `PROCESSING` status keeps a row claimed after its lock is released.
 - A server that dies after claiming leaves its tasks `PROCESSING` only until the timeout. Counting each recovery in `retry_count` lets the retry limit (item 9) stop a task that crashes the server every time.
-- Because expansion runs before claiming, a request expanded in a tick can be claimed in the same tick, so an OTP is not delayed by an extra poll interval. A busy tick spends time expanding before it delivers anything; that is acceptable at Beacon's scale, and the batch sizes in O-02 cover it.
+- Because expansion runs before claiming, a request expanded in a tick can be claimed in the same tick, so an OTP is not delayed by an extra poll interval. A busy tick spends time expanding before it delivers anything; that is acceptable at Beacon's scale, and the batch size limits it.
 - A broker-based queue needs no claim or recovery code; it only calls the same delivery handler.
-- Still open (O-02, to be decided during item 6):
-  - whether HIGH is claimed before MEDIUM before LOW, or strictly oldest first (if by priority, the poll index may need `priority`);
-  - the stuck-row timeout, and whether a row exactly at the timeout counts as stuck;
-  - the default batch size and poll interval;
-  - the scheduling mechanism (a `ScheduledExecutorService` owned by the poller, or a Spring `TaskScheduler`).
-- Also open: retry and backoff for a failing expansion (O-19).
+- Decided 2026-12-20 (register D-144, D-146, D-147):
+  - claim order is priority, then oldest first, using a numeric `priority_rank` column with a matching partial index; LOW can wait while higher priorities fill the queue;
+  - batch size 50, a tick every 2 seconds, stuck at 5 minutes or more, all configurable, run by a stoppable Spring `TaskScheduler`;
+  - before each send the worker refreshes the task's claim, and skips the task if another server has taken it, so a slow batch is not sent twice;
+  - a crash between the provider accepting a message and Beacon recording it can still cause a second send.
 
 ## Alternatives rejected
 

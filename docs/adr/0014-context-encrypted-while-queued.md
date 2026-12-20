@@ -22,7 +22,7 @@ The context map a host passes to `send()` fills the template placeholders, and i
 
 - OTPs and personal data are never stored in plain text in the queue.
 - Tampering is detected, because GCM authenticates the ciphertext.
-- How the host supplies a key, and how keys are rotated, is open (O-06). The recorded proposal is one required property holding a Base64-encoded 32-byte key, with startup failing when it is missing. Under the current O-06 proposal, every host must supply a key.
+- The host supplies the key as `beacon.encryption.key` (Base64, 32 bytes); startup fails without it. The ciphertext starts with a version byte and a key ID, so keys can be rotated, and the notification ID is the additional authenticated data (register D-149, not built yet).
 
 ## Alternatives rejected
 
@@ -35,4 +35,4 @@ The register records no rejected alternatives.
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/listener/NotificationRequestedEventListener.java` (encrypts once per event today)
 - Tests: `AesGcmContextEncryptorTest` (8 tests); `NotificationIngestionTransactionalTest.savedContext_isEncrypted_andDecryptsBack`.
 - Not yet true: Jackson exceptions are not converted to `NotificationException`, and no additional authenticated data ties a ciphertext to its row (register G-32).
-- Not built yet: the key property (O-06), decryption in the worker, and encryption in `send()` (ADR 0010).
+- Not built yet: the key property, version byte, key ID and authenticated data (register D-149), decryption in the worker, and encryption in `send()` (ADR 0010).

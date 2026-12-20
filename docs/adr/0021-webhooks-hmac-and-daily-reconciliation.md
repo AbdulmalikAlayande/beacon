@@ -21,6 +21,7 @@ A provider's success response only means it accepted the message. Whether the me
 
 ## Consequences
 
+- Webhooks are matched to a status row by `provider_message_id`, a new column on `notification_status` (register D-150, not built yet).
 - `DELIVERED`, bounced and complaint statuses come from verified callbacks only.
 - A request without a valid signature is rejected even though Spring Security let it through.
 - The suppression list grows by itself as providers report bounces and complaints (ADR 0020).

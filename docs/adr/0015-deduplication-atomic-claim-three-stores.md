@@ -25,8 +25,8 @@ The same trigger can reach `send()` twice: a billing service fires the same webh
 - Two simultaneous requests with the same key can never both pass.
 - A duplicate raises no database error, so the host can catch `DuplicateNotificationException` and still commit its transaction. The exception is a host transaction at `REPEATABLE READ` or stricter: if another transaction claimed the key after the host's transaction took its snapshot, PostgreSQL reports a serialization failure, and the host must retry its transaction as it would for any other.
 - Only the JDBC store gives a correct retry after a host rollback. A host that chooses the in-memory or Redis store accepts that limitation.
-- Nothing yet deletes old rows from `deduplication_store`, so it grows forever. Retention is open (O-07); the `created_at` index already exists for a cleanup job.
-- `acquireDeliveryLock` and `releaseDeliveryLock` remain on the port as stubs. Whether they stay is open until item 8 (O-08).
+- Nothing yet deletes old rows from `deduplication_store`, so it grows forever. Rows older than 30 days will be deleted by the poller tick (register D-154, not built yet).
+- `acquireDeliveryLock` and `releaseDeliveryLock` are to be removed from the port (register D-148).
 
 ## Alternatives rejected
 
