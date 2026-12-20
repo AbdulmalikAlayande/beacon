@@ -12,20 +12,27 @@ import io.github.abdulmalikalayande.beacon.core.event.NotificationRequestedEvent
 import io.github.abdulmalikalayande.beacon.core.repository.NotificationStatusRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+@ExtendWith(OutputCaptureExtension.class)
 @DisplayName("NotificationRequestedEventListener")
 class NotificationRequestedEventListenerTest {
 
@@ -49,5 +56,31 @@ class NotificationRequestedEventListenerTest {
 
 		verify(resolver).resolve("user-1");
 		verifyNoInteractions(queue, statuses);
+	}
+
+	@Test
+	@DisplayName("no log line contains the user ID or the idempotency key, whatever happens to the request")
+	void logs_neverContainTheUserIdOrTheKey(CapturedOutput output) {
+		String userId = "ada@example.com";
+		String key = "secret-key";
+		UUID notificationId = UUID.randomUUID();
+		NotificationRequestedEvent event = new NotificationRequestedEvent(
+				notificationId, key, userId, null, NotificationType.PROMO,
+				NotificationPriority.LOW, List.of(NotificationChannel.EMAIL), Map.of());
+
+		when(resolver.resolve(userId)).thenReturn(null);
+		listener.onNotificationRequested(event);
+		when(resolver.resolve(userId)).thenReturn(preference(userId, Set.of()));
+		listener.onNotificationRequested(event);
+		when(resolver.resolve(userId)).thenReturn(preference(userId, Set.of(NotificationChannel.EMAIL)));
+		listener.onNotificationRequested(event);
+
+		assertThat(output.getAll()).contains(notificationId.toString()).doesNotContain(userId).doesNotContain(key);
+	}
+
+	/** An unknown timezone, so the quiet-hours policy logs its warning too. */
+	private static NotificationPreference preference(String userId, Set<NotificationChannel> channels) {
+		return new NotificationPreference(userId, userId, null, null, channels, "Not/AZone",
+				LocalTime.of(22, 0), LocalTime.of(7, 0));
 	}
 }

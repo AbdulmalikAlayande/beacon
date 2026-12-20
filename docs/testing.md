@@ -5,7 +5,7 @@
 
 ## 1. Strategy
 
-Beacon's guarantees (no notification after a rollback, no duplicates, no missed sends) depend on transactions, concurrency and real database behaviour. Those are exactly what mocks and in-memory databases get wrong, so Beacon is tested against the real thing.
+Beacon's guarantees (no notification after a rollback, no duplicate requests and, once item 6 closes G-17, no missed sends) depend on transactions, concurrency and real database behaviour. Those are exactly what mocks and in-memory databases get wrong, so Beacon is tested against the real thing.
 
 - **Strict TDD.** Every behaviour starts with a failing test: red, then green, then refactor. A test that would pass without the code it tests is not a test.
 - **Real infrastructure.** Integration tests run against PostgreSQL and Redis in Docker containers started by Testcontainers. H2 is never used, because it does not behave like PostgreSQL for `FOR UPDATE SKIP LOCKED`.
@@ -60,7 +60,7 @@ The first run takes several minutes, because Maven downloads dependencies and Do
 
 ```properties
 spring.flyway.enabled=true
-spring.flyway.locations=classpath:db/migration/beacon
+spring.flyway.locations=classpath:db/beacon
 spring.flyway.baseline-on-migrate=true
 spring.flyway.table=beacon_flyway_schema_history
 

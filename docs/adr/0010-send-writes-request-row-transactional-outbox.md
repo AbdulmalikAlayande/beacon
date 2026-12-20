@@ -31,7 +31,8 @@ Whatever replaces it must not let Beacon break the host's own transaction: a not
 ## Consequences
 
 - Nothing can be lost between the host's commit and Beacon's write, which closes G-17.
-- Beacon cannot break the host's transaction, because the only work inside it is one insert.
+- Beacon does very little in the host's transaction: the key claim and one insert. A duplicate raises no database error (ADR 0015), and `send()` rejects values too long for their columns first. A real database failure at that point, such as a lost connection, still fails the host's transaction, as it would for the host's own statements.
+- The key claim and the request row must commit together. Without a host transaction, `send()` opens its own for both. Inside a host transaction, a duplicate must not mark the transaction as rollback-only, or the host could not catch it and commit.
 - A failing user lookup is retried during expansion instead of losing the notification.
 - Beacon's tables must share the host's database and transaction. There is no separate datasource for Beacon.
 - The event, the listener and their tests change. Most of `NotificationIngestionTransactionalTest` checks queue and status rows straight after commit; those rows now exist only after expansion, so the tests must run the expand step first or check the request table. `listenerWaitsForCommit_notForPublish` and `noTransaction_tasksAreQueuedImmediately` are tied to the listener and are rewritten.

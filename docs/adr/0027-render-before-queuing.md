@@ -23,4 +23,4 @@ Superseded by rendering at the worker, just before sending; only the encrypted c
 
 ## In the code
 
-Not used. `notification_queue` stores only `encrypted_context` (`beacon-core/src/main/resources/db/migration/beacon/V1__init_beacon_schema.sql`).
+Not used. `notification_queue` stores only `encrypted_context` (`beacon-core/src/main/resources/db/beacon/V1__init_beacon_schema.sql`).

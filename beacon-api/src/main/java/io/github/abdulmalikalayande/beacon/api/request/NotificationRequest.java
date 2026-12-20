@@ -6,6 +6,7 @@ import io.github.abdulmalikalayande.beacon.api.enums.NotificationType;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
 import java.util.List;
@@ -23,8 +24,8 @@ import java.util.Map;
  * channels from the user's preferences intersected with what the type supports.
  * If {@code priority} is {@code null}, Beacon derives it from the {@code type}.
  *
- * @param idempotencyKey    stable unique key per logical event (required)
- * @param userId            the recipient's host identifier (required)
+ * @param idempotencyKey    stable unique key per logical event (required, at most 255 characters)
+ * @param userId            the recipient's host identifier (required, at most 255 characters)
  * @param type              the notification type (required)
  * @param priority          explicit priority, or {@code null} to derive from type
  * @param preferredChannels channels to use, or {@code null}/empty to resolve automatically
@@ -34,9 +35,11 @@ import java.util.Map;
 public record NotificationRequest(
 
         @NotBlank(message = "idempotencyKey must not be blank")
+        @Size(max = 255, message = "idempotencyKey must not be longer than 255 characters")
         String idempotencyKey,
 
         @NotBlank(message = "userId must not be blank")
+        @Size(max = 255, message = "userId must not be longer than 255 characters")
         String userId,
 
         @NotNull(message = "notification type must not be null")
