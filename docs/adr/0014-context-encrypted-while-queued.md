@@ -22,7 +22,7 @@ The context map a host passes to `send()` fills the template placeholders, and i
 
 - OTPs and personal data are never stored in plain text in the queue.
 - Tampering is detected, because GCM authenticates the ciphertext.
-- The host supplies the key as `beacon.encryption.key` (Base64, 32 bytes); startup fails without it. The ciphertext starts with a version byte and a key ID, so keys can be rotated, and the notification ID is the additional authenticated data (register D-149, not built yet).
+- The host supplies the key as `beacon.encryption.key` (Base64, 32 bytes); startup fails without it. The ciphertext starts with a version byte and a key ID. After a rotation the host keeps the old key listed as decrypt-only until nothing encrypted with it is left. Also, the notification ID is the additional authenticated data (register D-149, not built yet).
 
 ## Alternatives rejected
 
