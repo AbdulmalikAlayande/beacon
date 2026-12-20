@@ -40,4 +40,4 @@ The default queue is a database table, but a host may replace it with Kafka, Rab
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/entity/DeliveryTaskEntity.java`
 - Tests: `DatabaseNotificationQueueTest` (`putIn_oneTask_savesOneRowWithAllFields`, `putIn_severalTasks_savesAll`, `putIn_null_rejectedClearly`); `NotificationIngestionTransactionalTest.queuedTask_carriesEveryField`.
 - Not built yet: `enqueueDead` throws `UnsupportedOperationException` until item 9.
-- Not built yet: converting an entity back into a `DeliveryTask` (needed when claiming, ADR 0018).
+- `DatabaseNotificationQueue.claim` converts an entity back into a `DeliveryTask`.
