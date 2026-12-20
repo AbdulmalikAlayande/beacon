@@ -763,12 +763,14 @@ An audit of the work since 2026-12-18 against the original specification found p
 - **Status:** Accepted, in code (2026-12-20).
 - **Decision:** Every channel has delivery threads of its own, 3 unless the host sets another number, and its tasks are claimed separately.
 - **Why:** Specification section 5.5. With 5 threads shared by all channels, 5 hanging SMS messages stopped email and push.
+- **Also (review of #41):** the host's user lookup runs on a thread of its own, because one that hung stopped every channel.
 - **Difference from the specification:** it describes three queues. There is one table with a channel column and three sets of threads, which gives the same separation.
 
 ### D-160 Any queue can be used
 - **Status:** Accepted, not yet in code. Reverses the part of D-148 that removed the brokers.
 - **Decision:** `KAFKA`, `RABBITMQ` and `PULSAR` are values of `beacon.queue.type` again. Until one is built, choosing it stops the application with a clear message, unless the host has registered its own `NotificationQueue`. `DeliveryHandler` moves to `beacon-api`, so a host's queue can hand tasks to Beacon.
 - **Tasks wait in the database until they are due,** also with a broker. The poller then sends them to the broker. This departs from the specification, which replaces the table completely, and was approved separately: Kafka cannot hold a message until later, and the table gives delays, priority, and no loss while the broker is down. Trying again because the broker is down does not use up delivery attempts.
+- **Two points from the review of #41 that this must solve:** (1) a handler gets only the task, so it cannot prove that it still holds the claim when it records the result; (2) requests must always be expanded into the database table, never straight into a broker, because a message already sent cannot be rolled back when a later channel fails.
 
 ### D-161 The worker lock
 - **Status:** Accepted, not yet in code. Reverses the part of D-148 that removed the lock.

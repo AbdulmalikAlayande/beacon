@@ -357,6 +357,25 @@ class RequestExpanderTest {
 	// ---- several servers ----
 
 	@Test
+	@DisplayName("if another server has handled the request since, this server's failure is not announced")
+	void failureOfARequestThatMovedOn_isNotAnnounced(CapturedOutput output) {
+		request("key-1").save();
+		when(resolver.resolve(anyString())).thenThrow(new IllegalStateException("lookup failed"));
+		RetryPolicy otherServerIsFaster = new RetryPolicy() {
+			@Override
+			public boolean allowsAnotherAfter(int attemptsMade) { // asked after the rollback, before the failure is saved
+				jdbcTemplate.update("DELETE FROM notification_request");
+				return super.allowsAnotherAfter(attemptsMade);
+			}
+		};
+
+		new RequestExpander(clock, transactionManager, requests, statuses, mock(NotificationQueue.class), resolver,
+				new DefaultNotificationTypeRegistry(), otherServerIsFaster).expandReady(1);
+
+		assertThat(output.getAll()).contains("another server").doesNotContain("it will be tried again");
+	}
+
+	@Test
 	@DisplayName("a request locked by another server is skipped without waiting")
 	void lockedRequest_isSkipped() {
 		request("locked").priority("HIGH").channels("EMAIL").save();
@@ -399,8 +418,9 @@ class RequestExpanderTest {
 					}
 				});
 			}
-			assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
-			start.countDown();
+			boolean allReady = ready.await(10, TimeUnit.SECONDS);
+			start.countDown(); // before the check: a failed one would leave the others waiting forever
+			assertThat(allReady).isTrue();
 			assertThat(done.await(60, TimeUnit.SECONDS)).isTrue();
 		}
 

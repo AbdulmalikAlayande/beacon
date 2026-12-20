@@ -40,6 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -136,7 +137,7 @@ class QueuePollerTest {
 		QueuePoller busyPoller = opened(2, task -> { awaitRelease(); delivered.add(task); });
 		List<ClaimedTask> one = claimed(1);
 		when(queue.claim(SMS, 2)).thenReturn(one).thenReturn(List.of());
-		when(queue.claim(SMS, 1)).thenReturn(claimed(1));
+		when(queue.claim(SMS, 1)).thenReturn(claimed(1)).thenReturn(List.of());
 
 		busyPoller.round();
 		busyPoller.round();
@@ -174,10 +175,11 @@ class QueuePollerTest {
 			delivered.add(task);
 		});
 		List<ClaimedTask> email = claimed(1, EMAIL);
+		// Set up before the first round: delivery threads use this mock too, and changing it while they do breaks it.
 		when(queue.claim(SMS, 2)).thenReturn(claimed(2));
-		smsHangs.round(); // every SMS thread is taken now
-		when(queue.claim(EMAIL, 2)).thenReturn(email).thenReturn(List.of());
+		when(queue.claim(EMAIL, 2)).thenReturn(List.of()).thenReturn(email).thenReturn(List.of());
 
+		smsHangs.round(); // every SMS thread is taken now
 		smsHangs.round();
 
 		await().atMost(Duration.ofSeconds(20)).until(() -> !delivered.isEmpty());
@@ -226,6 +228,29 @@ class QueuePollerTest {
 
 		verify(expander, times(2)).expandReady(1);
 		verify(queue).claim(SMS, 3);
+	}
+
+	@Test
+	@DisplayName("a user lookup that hangs does not stop deliveries, and no second lookup is started beside it")
+	void hangingLookup_doesNotStopDeliveries() {
+		QueuePoller lookupHangs = new QueuePoller(queue, expander, delivered::add, new PollerSettings(IDLE, BUSY, 4,
+				Duration.ofMillis(50), Map.of(SMS, 3, EMAIL, 3), STUCK, Duration.ofSeconds(30)), nanoTime::get);
+		lookupHangs.open();
+		when(expander.expandReady(1)).thenAnswer(hangs -> { awaitRelease(); return 0; });
+		when(queue.claim(SMS, 3)).thenReturn(claimed(1)).thenReturn(List.of());
+
+		assertTimeoutPreemptively(Duration.ofSeconds(20), () -> { lookupHangs.round(); lookupHangs.round(); });
+
+		await().atMost(Duration.ofSeconds(20)).until(() -> delivered.size() == 1);
+		verify(queue, times(2)).claim(EMAIL, 3);
+		verify(expander, times(1)).expandReady(1);
+
+		release.countDown();
+		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+			lookupHangs.round();
+			verify(expander, atLeast(2)).expandReady(1);
+		});
+		lookupHangs.stop();
 	}
 
 	// ---- failures ----
@@ -354,7 +379,8 @@ class QueuePollerTest {
 	@DisplayName("if it is stopped in the middle of a round, it claims nothing more")
 	void stoppedDuringARound_claimsNothing() {
 		when(expander.expandReady(1)).thenAnswer(stoppedMeanwhile -> {
-			poller.stop();
+			Thread.ofPlatform().start(() -> poller.stop());
+			await().atMost(Duration.ofSeconds(20)).until(() -> !poller.isRunning());
 			return 1;
 		});
 
@@ -404,6 +430,34 @@ class QueuePollerTest {
 		assertTimeoutPreemptively(Duration.ofSeconds(20), () -> hanging.stop());
 
 		assertThat(delivered).isEmpty();
+	}
+
+	@Test
+	@DisplayName("a delivery that outlives a stop still counts after a restart, so the limit is never passed")
+	void restart_countsDeliveriesThatAreStillRunning() throws InterruptedException {
+		CountDownLatch deliveryStarted = new CountDownLatch(1);
+		QueuePoller restarted = new QueuePoller(queue, expander, task -> {
+			deliveryStarted.countDown();
+			awaitRelease();
+			delivered.add(task);
+		}, settings(1, Duration.ofMillis(50)), nanoTime::get);
+		when(queue.claim(SMS, 1)).thenReturn(claimed(1)).thenReturn(List.of());
+		restarted.open();
+		restarted.round();
+		assertThat(deliveryStarted.await(20, TimeUnit.SECONDS)).isTrue();
+		restarted.stop();
+
+		restarted.open();
+		restarted.round();
+
+		verify(queue, times(1)).claim(SMS, 1);
+		release.countDown();
+		await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> {
+			restarted.round();
+			verify(queue, atLeast(2)).claim(SMS, 1);
+		});
+		restarted.stop();
+		assertThat(delivered).hasSize(1);
 	}
 
 	@Test

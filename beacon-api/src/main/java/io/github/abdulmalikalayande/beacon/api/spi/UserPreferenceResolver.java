@@ -22,6 +22,9 @@ public interface UserPreferenceResolver {
     /**
      * Resolve preferences for one user.
      *
+     * <p>Give the lookup a timeout if it calls another service. While it waits, this server
+     * prepares no other new notifications; those already queued still go out.
+     *
      * @param userId the host's user identifier
      * @return the user's preferences, or {@code null} if the user is unknown
      */

@@ -38,6 +38,9 @@ public class RetryPolicy {
 		if (baseDelay.isZero() || baseDelay.isNegative() || maxDelay.compareTo(baseDelay) < 0) {
 			throw new IllegalArgumentException("delays must be positive, and maxDelay not shorter than baseDelay");
 		}
+		if (maxDelay.compareTo(Duration.ofMillis(Long.MAX_VALUE)) > 0) {
+			throw new IllegalArgumentException("maxDelay is too long");
+		}
 		this.maxAttempts = maxAttempts;
 		this.baseDelay = baseDelay;
 		this.maxDelay = maxDelay;
@@ -56,6 +59,9 @@ public class RetryPolicy {
 		Duration delay = baseDelay;
 		for (int i = 1; i < attemptsMade && delay.compareTo(maxDelay) < 0; i++) {
 			delay = delay.multipliedBy(2);
+		}
+		if (delay.compareTo(maxDelay) >= 0) {
+			return maxDelay;
 		}
 		Duration withJitter = delay.plusMillis((long) (delay.toMillis() * JITTER_SHARE * jitter.getAsDouble()));
 		return withJitter.compareTo(maxDelay) < 0 ? withJitter : maxDelay;

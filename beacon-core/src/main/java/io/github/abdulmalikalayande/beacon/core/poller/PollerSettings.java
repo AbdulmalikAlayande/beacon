@@ -11,8 +11,8 @@ import java.util.Map;
  * @param idleDelay       the pause between rounds when there is nothing to do, or a round failed
  * @param busyDelay       the pause between rounds while there is work
  * @param expandBatchSize the most requests expanded in one round
- * @param expandBudget    no further request is expanded once a round has spent this long on it, so slow
- *                        user lookups cannot hold up deliveries for long
+ * @param expandBudget    the longest a round waits for requests to be expanded, and no further request is
+ *                        expanded after it. A user lookup that takes longer finishes in the background
  * @param deliveryThreads how many tasks of each channel are delivered at the same time; no more than this
  *                        are claimed. A channel that is left out gets {@link #DEFAULT_THREADS}
  * @param stuckTimeout    how long a claimed task may go without a sign of life before it is put back

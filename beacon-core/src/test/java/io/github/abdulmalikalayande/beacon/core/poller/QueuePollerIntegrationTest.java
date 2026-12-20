@@ -40,12 +40,10 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /** The poller on its real timer, with a real PostgreSQL. Only the handler and the host's user lookup are fakes. */
 @DataJpaTest
@@ -85,12 +83,7 @@ class QueuePollerIntegrationTest {
 	@DisplayName("a saved request reaches the handler, once for each channel")
 	void savedRequest_reachesTheHandler() {
 		startPoller();
-		Timestamp now = Timestamp.from(clock.instant());
-		jdbcTemplate.update("""
-				INSERT INTO notification_request (notification_id, idempotency_key, user_id, type, priority,
-				    preferred_channels, requested_at, status, available_at, updated_at)
-				VALUES (?, 'key-1', 'user-1', 'OTP', 'HIGH', 'SMS,PUSH', ?, 'PENDING', ?, ?)
-				""", UUID.randomUUID(), now, now, now);
+		saveRequest("SMS,PUSH");
 
 		await().atMost(LONG_ENOUGH).until(() -> delivered.size() >= 2);
 
@@ -126,6 +119,34 @@ class QueuePollerIntegrationTest {
 			assertThat(task.taskId()).isEqualTo(id);
 			assertThat(task.retryCount()).isEqualTo(1);
 		});
+	}
+
+	@Test
+	@DisplayName("the host's user lookup hangs: tasks that are already queued still go out")
+	void hangingUserLookup_queuedTasksStillGoOut() {
+		CountDownLatch lookupStarted = new CountDownLatch(1);
+		CountDownLatch lookupAnswers = new CountDownLatch(1);
+		Supplier<NotificationPreference> hanging = () -> {
+			lookupStarted.countDown();
+			try {
+				lookupAnswers.await(120, TimeUnit.SECONDS);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+			return user();
+		};
+		saveRequest("SMS");
+		startPoller(delivered::add, hanging);
+		await().atMost(LONG_ENOUGH).until(() -> lookupStarted.getCount() == 0);
+
+		UUID queued = saveTask(NotificationChannel.EMAIL, "QUEUED", clock.instant(), null);
+		try {
+			await().atMost(LONG_ENOUGH).until(() -> !delivered.isEmpty());
+			assertThat(delivered).extracting(DeliveryTask::taskId).containsExactly(queued);
+		} finally {
+			lookupAnswers.countDown();
+		}
+		await().atMost(LONG_ENOUGH).until(() -> delivered.size() == 2); // and the request goes out once the lookup answers
 	}
 
 	@Test
@@ -165,9 +186,35 @@ class QueuePollerIntegrationTest {
 	}
 
 	private void startPoller(DeliveryHandler handler) {
-		UserPreferenceResolver resolver = mock(UserPreferenceResolver.class);
-		when(resolver.resolve(anyString())).thenReturn(new NotificationPreference("user-1", null, "+2348012345678", "token",
-				Set.of(NotificationChannel.values()), "Africa/Lagos", null, null));
+		startPoller(handler, QueuePollerIntegrationTest::user);
+	}
+
+	private static NotificationPreference user() {
+		return new NotificationPreference("user-1", null, "+2348012345678", "token",
+				Set.of(NotificationChannel.values()), "Africa/Lagos", null, null);
+	}
+
+	private void saveRequest(String channels) {
+		Timestamp now = Timestamp.from(clock.instant());
+		jdbcTemplate.update("""
+				INSERT INTO notification_request (notification_id, idempotency_key, user_id, type, priority,
+				    preferred_channels, requested_at, status, available_at, updated_at)
+				VALUES (?, 'key-1', 'user-1', 'OTP', 'HIGH', ?, ?, 'PENDING', ?, ?)
+				""", UUID.randomUUID(), channels, now, now, now);
+	}
+
+	private void startPoller(DeliveryHandler handler, Supplier<NotificationPreference> userLookup) {
+		UserPreferenceResolver resolver = new UserPreferenceResolver() {
+			@Override
+			public NotificationPreference resolve(String userId) {
+				return userLookup.get();
+			}
+
+			@Override
+			public List<NotificationPreference> resolveAll(List<String> userIds) {
+				throw new UnsupportedOperationException();
+			}
+		};
 		DatabaseNotificationQueue queue = new DatabaseNotificationQueue(clock, tasks, transactionManager);
 		RequestExpander expander = new RequestExpander(clock, transactionManager, requests, statuses, queue, resolver,
 				new DefaultNotificationTypeRegistry(), new RetryPolicy());

@@ -321,8 +321,9 @@ class SendTransactionTest {
 					}
 				});
 			}
-			assertThat(ready.await(20, TimeUnit.SECONDS)).isTrue();
-			start.countDown();
+			boolean allReady = ready.await(20, TimeUnit.SECONDS);
+			start.countDown(); // before the check: a failed one would leave the others waiting forever
+			assertThat(allReady).isTrue();
 			assertThat(done.await(60, TimeUnit.SECONDS)).isTrue();
 		}
 

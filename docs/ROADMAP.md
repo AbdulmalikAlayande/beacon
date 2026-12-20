@@ -70,6 +70,7 @@ An audit against the original specification found places where the work had left
 
 - [x] One channel cannot stop another: threads and claims for each channel (D-159)
 - [ ] Any queue can be used: the brokers are options again, `DeliveryHandler` is public, and due tasks are sent to the broker (D-160)
+  - The result of a delivery must be recorded under the claim it was made with (review of #41)
 - [ ] The worker lock, for tasks that arrive through a broker (D-161)
 - [ ] `beacon.*` properties and replaceable parts for everything built so far, and the encryptor interface in `beacon-api` (D-163)
 - [ ] The status history shows `PROCESSING` and goes through the status tracker; logs may hold the user ID
