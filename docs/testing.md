@@ -135,4 +135,4 @@ Each rule comes from a real failure in this project.
 
 ## 8. Known problems in the current tests
 
-Some current tests break these rules, or are likely to fail. They are listed as code findings G-44 to G-50 in [`docs/ROADMAP.md`](ROADMAP.md). One other affects test results directly: G-03 (a queue test that never clears its table).
+Some current tests break these rules, or are likely to fail. They are listed as code findings G-44 to G-50 in [`docs/ROADMAP.md`](ROADMAP.md).
