@@ -50,4 +50,4 @@ Whatever replaces it must not let Beacon break the host's own transaction: a not
 
 ## In the code
 
-The table exists (`V3__create_notification_request.sql`). Nothing writes to it yet, and the code still implements ADR 0029. This work is part of item 6: the request table, the `send()` change and the expand step come first, followed by claiming, stuck-row recovery and the poller.
+The table (`V3__create_notification_request.sql`) and the expand step (`beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/expansion/RequestExpander.java`, tested by `RequestExpanderTest`) exist. `send()` does not write requests yet and nothing calls the expander, so the code still implements ADR 0029. This work is part of item 6: the request table, the `send()` change and the expand step come first, followed by claiming, stuck-row recovery and the poller.
