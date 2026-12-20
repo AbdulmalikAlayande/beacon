@@ -7,7 +7,7 @@
 
 ## Context
 
-Beacon's guarantees (no notification after a rollback, no duplicates, no missed sends) depend on database behaviour, transactions and concurrency. Those are exactly the things a mock or an in-memory database gets wrong. H2, for example, does not behave like PostgreSQL for `SKIP LOCKED`. Several earlier tests also passed for the wrong reason.
+Beacon's guarantees (no notification after a rollback, no duplicate requests, no missed sends) depend on database behaviour, transactions and concurrency. Those are exactly the things a mock or an in-memory database gets wrong. H2, for example, does not behave like PostgreSQL for `SKIP LOCKED`. Several earlier tests also passed for the wrong reason.
 
 ## Decision
 

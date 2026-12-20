@@ -16,6 +16,7 @@ Beacon creates its own tables in the host's database. The schema has to be defin
 - A migration is never edited once it is merged. Changes go in a new migration.
 - The folder is deliberately not under `db/migration`. A host's Flyway scans that folder with all its subfolders, so Beacon's `V1` would sit next to the host's `V1` and stop the host from starting. The files were moved on 2026-12-20, before any release; their content did not change.
 - Beacon records its migrations in `beacon_flyway_schema_history`, never in the host's `flyway_schema_history`.
+  - A host's database already has tables, so Beacon's Flyway runs with `baselineOnMigrate=true` and **`baselineVersion=0`**. With Flyway's default of 1, `V1` is skipped without an error and the queue and status tables are never created.
   - Short term: `spring.flyway.table` is set in the test properties.
   - Final: the starter runs its own Flyway instance, so the host's Flyway is never touched.
 
@@ -36,6 +37,7 @@ Beacon creates its own tables in the host's database. The schema has to be defin
 
 - `beacon-core/src/main/resources/db/beacon/V1__init_beacon_schema.sql`
 - `beacon-core/src/main/resources/db/beacon/V2__create_deduplication_store.sql`
-- `beacon-core/src/main/resources/application.properties` (`spring.jpa.hibernate.ddl-auto=validate`)
-- `beacon-core/src/test/resources/application-test.properties` (`spring.flyway.table=beacon_flyway_schema_history`, `spring.flyway.locations=classpath:db/beacon`). A test run on 2026-11-02 confirmed that this table is used.
+- `beacon-core/src/main/resources/db/beacon/V3__create_notification_request.sql`
+- `beacon-core/src/test/resources/application-test.properties` (`spring.flyway.table=beacon_flyway_schema_history`, `spring.flyway.locations=classpath:db/beacon`). A test run on 2026-11-02 confirmed that this table is used. `ddl-auto=validate` is set here too; Beacon sets nothing on the host.
+- Tests: `MigrationLocationTest`, `ExistingHostSchemaMigrationTest`.
 - Not built yet: the starter's own Flyway instance.
