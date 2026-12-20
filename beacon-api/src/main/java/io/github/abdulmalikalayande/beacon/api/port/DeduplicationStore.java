@@ -1,17 +1,13 @@
 package io.github.abdulmalikalayande.beacon.api.port;
 
 /**
- * Backs Beacon's duplicate-prevention guarantees.
+ * Backs Beacon's duplicate-prevention guarantee: has this trigger been seen before?
  *
- * <p><b>Library provides implementations; pluggable.</b> Two concerns live here:
- * upstream idempotency (has this trigger been seen before?) and the delivery lock
- * (is a worker already handling this exact notification right now?).
+ * <p><b>Library provides implementations; pluggable.</b> The database-backed store relies on a
+ * unique constraint. A Redis-backed store and an in-memory store are also available.
+ * Implementations must claim a key in one atomic step.
  *
- * <p>The default implementation uses the database — a unique constraint for
- * idempotency and {@code SELECT ... FOR UPDATE SKIP LOCKED} for the delivery
- * lock. A Redis-backed implementation using {@code SETNX} is available for
- * higher-concurrency deployments. Both guarantee the lock acquisition is
- * atomic.
+ * <p>Keeping two workers off the same task is the queue's job, not this one's.
  */
 public interface DeduplicationStore {
     
@@ -28,19 +24,4 @@ public interface DeduplicationStore {
      */
     void markSeen(String idempotencyKey);
 
-    /**
-     * Atomically attempt to acquire the delivery lock for a notification.
-     *
-     * @param notificationId the notification to lock
-     * @return {@code true} if the lock was acquired, {@code false} if another
-     *         worker already holds it
-     */
-    boolean acquireDeliveryLock(String notificationId);
-
-    /**
-     * Release a previously acquired delivery lock.
-     *
-     * @param notificationId the notification to unlock
-     */
-    void releaseDeliveryLock(String notificationId);
 }

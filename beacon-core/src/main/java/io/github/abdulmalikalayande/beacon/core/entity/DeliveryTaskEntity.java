@@ -167,7 +167,7 @@ public class DeliveryTaskEntity {
 		if (this == o) return true;
 		if (o == null || getClass() != o.getClass()) return false;
 		DeliveryTaskEntity that = (DeliveryTaskEntity) o;
-		return Objects.equals(id, that.id);
+		return id != null && id.equals(that.id);
 	}
 
 	@Override

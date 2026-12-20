@@ -1,10 +1,6 @@
 package io.github.abdulmalikalayande.beacon.api.port;
 
 import io.github.abdulmalikalayande.beacon.api.dto.DeliveryTask;
-import org.jspecify.annotations.NonNull;
-import org.springframework.validation.annotation.Validated;
-
-import java.time.Instant;
 
 /**
  * The queue that holds delivery tasks between routing and delivery.
@@ -17,20 +13,12 @@ import java.time.Instant;
 public interface NotificationQueue {
 
     /**
-     * Enqueue a task for delivery as soon as a worker is available.
+     * Enqueue a task. It becomes eligible for delivery at its {@code availableAt}, which
+     * already accounts for scheduling and quiet hours.
      *
-     * @param task the delivery task
+     * @param task the delivery task, never {@code null}
      */
-    void enqueue(@NonNull DeliveryTask task);
-
-    /**
-     * Enqueue a task to become eligible for delivery only at or after the given
-     * time. Used for scheduled sends and quiet-hours deferral.
-     *
-     * @param task      the delivery task
-     * @param deliverAt the earliest time the task may be delivered
-     */
-    void enqueueDelayed(DeliveryTask task, Instant deliverAt);
+    void enqueue(DeliveryTask task);
 
     /**
      * Move a task to the dead letter queue after all retries and fallbacks are

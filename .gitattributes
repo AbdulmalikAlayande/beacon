@@ -1,0 +1,3 @@
+# The wrapper script must keep LF, or Git Bash and Linux cannot run it.
+mvnw text eol=lf
+*.cmd text eol=crlf

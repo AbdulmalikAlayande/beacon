@@ -48,12 +48,5 @@ public enum NotificationStatus {
      * The notification was blocked before sending because the recipient's
      * contact is on the suppression list.
      */
-    SUPPRESSED,
-    
-    /**
-     * The notification was deferred because it is low priority and the current
-     * time falls within the recipient's quiet hours. It will be re-queued once
-     * quiet hours end.
-     */
-    DELAYED
+    SUPPRESSED
 }

@@ -24,7 +24,6 @@ import java.util.*;
 
 import static org.springframework.transaction.event.TransactionPhase.AFTER_COMMIT;
 
-//todo: To implement tests for this class.
 public class NotificationRequestedEventListener {
 
 	private final Clock clock;
@@ -54,13 +53,13 @@ public class NotificationRequestedEventListener {
 	public void onNotificationRequested(NotificationRequestedEvent event) {
 		NotificationPreference userPreference = userPreferenceResolver.resolve(event.userId());
 		if (userPreference == null) {
-			log.warn("No preferences found for user {}, skipping notification {}", event.userId(), event.idempotencyKey());
+			log.warn("The user is unknown to the host, skipping notification {}", event.notificationId());
 			return;
 		}
 
 		Set<NotificationChannel> channels = resolveEffectiveChannels(event, userPreference);
 		if (channels.isEmpty()) {
-			log.warn("No channel overlap for user {}, notification {}", event.userId(), event.idempotencyKey());
+			log.warn("No channel is both requested and enabled by the user, skipping notification {}", event.notificationId());
 			return;
 		}
 
@@ -71,8 +70,8 @@ public class NotificationRequestedEventListener {
 			notificationStatusRepository.save(NotificationStatusEntity.fromTask(task, clock));
 			
 			log.info(
-				"Enqueued delivery task {} for notification {} to user {} via channel {}",
-				task.taskId(), task.notificationId(), task.userId(), task.channel().name()
+				"Enqueued delivery task {} for notification {} via channel {}",
+				task.taskId(), task.notificationId(), task.channel().name()
 			);
 		});
 	}
@@ -90,6 +89,9 @@ public class NotificationRequestedEventListener {
 	}
 	
 	private Set<NotificationChannel> resolveEffectiveChannels(NotificationRequestedEvent event, NotificationPreference preference) {
+		if (preference.enabledChannels() == null) {
+			return Set.of();
+		}
 		Set<NotificationChannel> channels = event.hasExplicitChannels()
 				? new HashSet<>(event.preferredChannels())
 				: new HashSet<>(notificationTypeRegistry.getSupportedChannels(event.type()));
