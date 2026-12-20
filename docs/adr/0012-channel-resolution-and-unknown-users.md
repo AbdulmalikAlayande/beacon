@@ -23,7 +23,7 @@ One request can reach a user on several channels. Which channels depends on thre
 
 - A user never receives a notification on a channel they have not enabled.
 - A host can deliberately send on a channel the type does not list. Explicit channels are not checked against the type's supported channels at all, so an OTP can go out by EMAIL if the host asks for it. This is intended (register D-153).
-- A request with no channel overlap, or for an unknown user, produces nothing and raises no error. The host still gets a `CREATED` response.
+- Today, a request with no channel overlap, or for an unknown user, queues nothing and only logs a warning. The host still gets a `CREATED` response.
 - Under ADR 0010, a request for an unknown user or with no channel overlap keeps its request row, marked failed with the reason (register D-143, not built yet).
 
 ## Alternatives rejected
