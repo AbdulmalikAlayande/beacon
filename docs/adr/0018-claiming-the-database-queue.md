@@ -11,7 +11,7 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 
 ## Decision
 
-- **Claiming belongs to the database queue, not the port.** `claim(batchSize)` and `recoverStuck(timeout)` are methods of `DatabaseNotificationQueue`, not of `NotificationQueue`. What every queue shares on the way out is a small handler interface ("here is a task to deliver"), which the queue poller calls and the worker implements. This document calls it "the delivery handler"; its name is chosen when it is built.
+- **Claiming belongs to the database queue, not the port.** `claim(batchSize)` and `recoverStuck(timeout)` are methods of `DatabaseNotificationQueue`, not of `NotificationQueue`. What every queue shares on the way out is a small handler interface ("here is a task to deliver"), which the queue poller calls and the worker implements. It is `DeliveryHandler`.
 - **A claim is a short transaction.** In one short transaction:
   1. select up to N ready rows (`status = 'QUEUED' AND available_at <= :now`) with `FOR UPDATE SKIP LOCKED`;
   2. set them to `PROCESSING`, with a new `claim_id` and with `updated_at` from the Clock;
@@ -20,13 +20,13 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 
   `:now` comes from the Clock, never from the database's `now()`.
 - **Stuck rows are recovered.** Rows that have been `PROCESSING` for longer than a timeout (judged by `updated_at` and the Clock) go back to `QUEUED` with `retry_count + 1` and no `claim_id`. An expired timeout does not prove the first worker has stopped, only that it is late; the claim ID below is what stops a late worker from acting.
-- **A worker proves it still holds a task** before every send and every later write: the write applies only where the row is still `PROCESSING` with its own `claim_id`. If no row matches, it drops the task.
+- **A task is only acted on by whoever still holds it.** Just before a task is delivered, and for every later write to it, the change applies only where the row is still `PROCESSING` with the same `claim_id`. If no row matches, the task is dropped.
 - **Each poller tick runs three steps, in this order, each in its own short transaction:**
   1. recover stuck rows;
   2. expand request rows (ADR 0010): each request is locked with `FOR UPDATE SKIP LOCKED`, expanded into channel tasks and status rows, and deleted in **one** transaction, so the lock is held until the expansion commits and no other server can expand the same request; a failed expansion is retried;
   3. claim tasks and hand each one to the delivery handler.
 - **The queue poller never dies.** One task failing does not stop the others, and no exception escapes the tick. The poller can be stopped, and claims nothing once stopped.
-- In prose the component is called the "queue poller". Its class name is decided when it is built.
+- In prose the component is called the "queue poller". Its class is `QueuePoller`.
 
 ## Consequences
 
@@ -38,9 +38,12 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - A broker-based queue needs no claim or recovery code; it only calls the same delivery handler.
 - Decided 2026-12-20 (register D-144, D-146, D-147):
   - claim order is priority, then oldest first, using a numeric `priority_rank` column with a matching partial index; LOW can wait while higher priorities fill the queue;
-  - batch size 50, a tick every 2 seconds, stuck at 5 minutes or more, all configurable, run by a stoppable Spring `TaskScheduler`;
-  - every claim writes a new random `claim_id`; just before each send the worker refreshes `updated_at` where the row is still `PROCESSING` with its own `claim_id`, and sends only if a row matched. The refresh restarts the stuck timeout, so a task that waited in its batch is not recovered during a short provider call;
-  - provider calls time out well before the stuck timeout, so a task is not recovered while it is being sent;
+  - a round every 2 seconds when idle and 0.1 seconds after the previous one while there is work, at most 50 requests expanded per round, stuck at 5 minutes or more, all configurable;
+  - tasks are delivered on 5 threads of their own, and **only as many are claimed as can start at once**. Claiming a full batch and delivering it one by one would make an urgent task wait behind the batch, and tasks would pass their stuck timeout while still waiting, which uses up attempts without trying;
+  - the poller has its own threads and does not publish them as beans: a scheduler bean makes Spring Boot leave out the host's own, and sharing the host's would let its jobs hold up Beacon;
+  - stopping claims nothing more, then waits up to 20 seconds for running deliveries without interrupting them;
+  - every claim writes a new random `claim_id`; just before handing a task over, the poller refreshes `updated_at` where the row is still `PROCESSING` with that `claim_id`, and delivers only if a row matched. The refresh restarts the stuck timeout;
+  - one whole delivery, a second provider included, must finish well before the stuck timeout, so a task is not recovered while it is being sent (to be enforced with the worker, item 8);
   - a crash between the provider accepting a message and Beacon recording it can still cause a second send.
 
 ## Alternatives rejected
@@ -56,4 +59,6 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/repository/DeliveryTaskRepository.java` (the queries)
 - The claim and recovery indexes in `beacon-core/src/main/resources/db/beacon/V3__create_notification_request.sql`.
 - Tests: `DatabaseNotificationQueueTest`.
-- Not built yet: the queue poller (8 stubs in `beacon-core/src/test/java/io/github/abdulmalikalayande/beacon/core/queue/OutboxPollerTest.java`), and the retry limit that stops a task which is recovered again and again (item 9).
+- `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/poller/QueuePoller.java` and `PollerSettings.java`, with `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/delivery/DeliveryHandler.java`. Tests: `QueuePollerTest`, `QueuePollerIntegrationTest`.
+- No bean starts the poller yet: there is no worker to deliver anything.
+- Not built yet: the retry limit that stops a task which is recovered again and again (item 9).

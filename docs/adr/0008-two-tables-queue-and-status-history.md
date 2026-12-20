@@ -38,4 +38,4 @@ Beacon needs two different things from its database. Workers need a table of pen
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/entity/NotificationStatusEntity.java`
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/listener/NotificationRequestedEventListener.java` (enqueue, then save the status row)
 - Not built yet: deleting queue rows when a task reaches a final state.
-- Not yet true: the V1 comment and two test class names still say "outbox" (register G-34).
+- Not yet true: the V1 comment and one test class name still say "outbox" (register G-34).
