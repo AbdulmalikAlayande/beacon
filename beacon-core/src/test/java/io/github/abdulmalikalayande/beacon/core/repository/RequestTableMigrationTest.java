@@ -77,6 +77,22 @@ class RequestTableMigrationTest {
 	}
 
 	@Test
+	@DisplayName("after a task is recovered and claimed again, the first worker can no longer touch it")
+	void staleClaim_matchesNoRow() {
+		insertTask("HIGH");
+		UUID firstClaim = UUID.randomUUID();
+		UUID secondClaim = UUID.randomUUID();
+		jdbcTemplate.update("UPDATE notification_queue SET status = 'PROCESSING', claim_id = ?", firstClaim);
+		jdbcTemplate.update("UPDATE notification_queue SET status = 'QUEUED', claim_id = NULL");
+		jdbcTemplate.update("UPDATE notification_queue SET status = 'PROCESSING', claim_id = ?", secondClaim);
+
+		String refresh = "UPDATE notification_queue SET updated_at = ? WHERE status = 'PROCESSING' AND claim_id = ?";
+
+		assertThat(jdbcTemplate.update(refresh, NOW, firstClaim)).isZero();
+		assertThat(jdbcTemplate.update(refresh, NOW, secondClaim)).isEqualTo(1);
+	}
+
+	@Test
 	@DisplayName("the poller's queries have their indexes, and the old poll index is gone")
 	void indexes_matchThePollerQueries() {
 		List<String> indexes = jdbcTemplate.queryForList("""
