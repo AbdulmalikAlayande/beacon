@@ -8,7 +8,7 @@ Thank you for helping. Beacon is a library that runs inside other people's appli
 ## Before you start
 
 1. **Wait to be assigned an issue.** Pick an open issue and ask to work on it in a comment. Start only once the maintainer has assigned it to you. This avoids two people doing the same work, or work that clashes with a design change in progress. Small fixes to documentation and typos can go straight to a pull request.
-2. **Do not start work on ingestion yet.** Ingestion (`NotificationService.send()`, the event and its listener) is being redesigned as a transactional outbox in item 6 ([ADR 0010](docs/adr/0010-send-writes-request-row-transactional-outbox.md)). Do not start work that touches it until the request-table change has landed.
+2. **Take care with anything inside the host's transaction.** `NotificationService.send()` runs in it, and a mistake there can lose the host's own work. Read [ADR 0010](docs/adr/0010-send-writes-request-row-transactional-outbox.md) first.
 3. **Read how Beacon is built.** At minimum, read the ADR index ([`docs/adr/README.md`](docs/adr/README.md)) and the ADRs for the area you are changing.
 4. **Check the roadmap.** [`docs/ROADMAP.md`](docs/ROADMAP.md) is the only place that records what is built, what is next, and which code findings are open.
 

@@ -6,6 +6,7 @@ import io.github.abdulmalikalayande.beacon.api.enums.NotificationType;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.time.Instant;
@@ -36,10 +37,12 @@ public record NotificationRequest(
 
         @NotBlank(message = "idempotencyKey must not be blank")
         @Size(max = 255, message = "idempotencyKey must not be longer than 255 characters")
+        @Pattern(regexp = NO_ZERO_CHARACTER, message = "idempotencyKey must not contain a zero character")
         String idempotencyKey,
 
         @NotBlank(message = "userId must not be blank")
         @Size(max = 255, message = "userId must not be longer than 255 characters")
+        @Pattern(regexp = NO_ZERO_CHARACTER, message = "userId must not contain a zero character")
         String userId,
 
         @NotNull(message = "notification type must not be null")
@@ -53,6 +56,9 @@ public record NotificationRequest(
 
         Instant scheduledAt
 ) {
+    /** PostgreSQL text cannot hold the character with code 0. */
+    private static final String NO_ZERO_CHARACTER = "[^\\x00]*";
+
     /**
      * Canonical constructor with light normalization: defensively copies the
      * mutable collections so the record stays effectively immutable even if the

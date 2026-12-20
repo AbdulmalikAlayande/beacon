@@ -7,7 +7,7 @@ Push, SMS, and email — with idempotency, automatic retries, provider fallback,
 [![Build](https://github.com/AbdulmalikAlayande/beacon/actions/workflows/maven.yml/badge.svg)](https://github.com/AbdulmalikAlayande/beacon/actions)
 [![Status: Active Development](https://img.shields.io/badge/status-active%20development-yellow)](https://github.com/AbdulmalikAlayande/beacon)
 
-> **Status:** Beacon is in active development. **You cannot use it in an application yet.** Accepting a request, deduplication, writing to the database queue and the template engine are built and tested. The queue poller, the provider adapters, webhooks and the starter that wires everything together are not, so nothing is delivered. Parts marked **Planned** below describe the design, not working code. [`docs/ROADMAP.md`](docs/ROADMAP.md) has the exact status. The API contracts in `beacon-api` may still change until the first release.
+> **Status:** Beacon is in active development. **You cannot use it in an application yet.** Accepting a request, deduplication, the database queue, its poller and the template engine are built and tested. The workers, the provider adapters, webhooks and the starter that wires everything together are not, so nothing is delivered. Parts marked **Planned** below describe the design, not working code. [`docs/ROADMAP.md`](docs/ROADMAP.md) has the exact status. The API contracts in `beacon-api` may still change until the first release.
 
 ---
 
@@ -29,20 +29,19 @@ Beacon is being built specifically to handle all of these correctly, out of the 
 
 ## How it works
 
-When your application calls `notificationService.send(request)`, Beacon does not immediately write to a queue or call a provider. It publishes an internal event and returns an acknowledgement.
+When your application calls `notificationService.send(request)`, Beacon saves one row in **your own transaction** and returns an acknowledgement. It calls no provider and looks up no user at that point.
 
-A `@TransactionalEventListener(AFTER_COMMIT)` listener picks up the event after your transaction successfully commits. If your transaction rolls back — a failed payment, a constraint violation, anything — the notification is discarded automatically. No ghost notifications.
+If your transaction commits, the request is there, even if your application crashes the next moment. If your transaction rolls back — a failed payment, a constraint violation, anything — the request is gone with it. No ghost notifications, no lost ones.
 
-This step is being replaced: `send()` will write one row in your transaction instead, so that a crash right after your commit cannot lose the notification ([ADR 0010](docs/adr/0010-send-writes-request-row-transactional-outbox.md)).
-
-The listener then:
-1. Resolves the user's contact details and channel preferences via your `UserPreferenceResolver`.
-2. Fans out to one delivery task per enabled channel.
+A poller then picks up the request and:
+1. Resolves the user's channel preferences via your `UserPreferenceResolver`.
+2. Creates one delivery task per enabled channel.
 3. Checks quiet hours — low-priority notifications during a user's quiet window get deferred, not dropped.
-4. Encrypts the template context before writing to the queue.
-5. Persists each task to the `notification_queue` table and writes an initial status record.
+4. Claims the tasks with `SELECT FOR UPDATE SKIP LOCKED`, so several instances of your application can share the work without two of them holding the same task.
 
-**Planned:** a scheduled poller sweeps the queue using `SELECT FOR UPDATE SKIP LOCKED`, so several instances of your application can share the work without two of them holding the same task. Workers check the suppression list, render the template, pick the right provider, and send. Failures retry with backoff. A task that runs out of attempts is kept as failed. Actual delivery is confirmed via provider webhooks.
+The template context is stored encrypted all the way. Nothing starts the poller in an application yet, because that is the starter's job (**Planned**).
+
+**Planned:** workers check the suppression list, render the template, pick the right provider, and send. Failures retry with backoff. A task that runs out of attempts is kept as failed. Actual delivery is confirmed via provider webhooks.
 
 Delivery is at least once. If your application crashes in the moment between a provider accepting a message and Beacon recording it, that message can be sent twice.
 
@@ -168,7 +167,7 @@ Beacon is a multi-module Maven project. You only need `beacon-spring-boot-starte
 | Module | Purpose |
 |---|---|
 | `beacon-api` | Pure Java contracts — enums, DTOs, interfaces, exceptions. No Spring dependency. This is what your IDE shows when you import Beacon. |
-| `beacon-core` | All the implementation — the queue, the dedup stores, the template engine, the listener and, once built, the workers. |
+| `beacon-core` | All the implementation — the queue, the dedup stores, the template engine, the poller and, once built, the workers. |
 | `beacon-spring-boot-starter` | **Planned:** autoconfiguration and property binding. Wires everything together. |
 | `beacon-test` | **Planned:** test fixtures for host applications — mock providers, assertion utilities. |
 
@@ -239,24 +238,22 @@ To switch to a pluggable backend, register a bean that implements the relevant p
 
 ## Notification lifecycle
 
-Everything from the poller onwards is **Planned**.
+Everything from the worker onwards is **Planned**.
 
 ```
 Host calls send()
-    → Validation + dedup check
-    → Publishes NotificationRequestedEvent
+    → Validation
+    → Encrypts context
+    → Saves the request in the host's transaction + dedup check
     → Returns NotificationResponse (CREATED) immediately
 
-After host transaction commits:
+Poller, after the host's commit:
     → Resolves user preferences
     → Fan-out per channel
     → Quiet hours check (defers low-priority if in window)
-    → Encrypts context
     → Writes DeliveryTaskEntity (QUEUED) + NotificationStatusEntity
-
-Poller (scheduled):
-    → SELECT FOR UPDATE SKIP LOCKED
-    → Hands batch to workers
+    → Claims tasks (SELECT FOR UPDATE SKIP LOCKED)
+    → Hands them to workers
 
 Worker (per task):
     → Suppression check (blocks if bounced/unsubscribed)
@@ -331,7 +328,7 @@ If a placeholder key is missing from the context, Beacon logs a warning and leav
 
 ## What is not yet available
 
-- [ ] The queue poller and the workers
+- [ ] The workers
 - [ ] Provider adapters (Twilio, Termii, SendGrid, Mailgun, Firebase)
 - [ ] The starter: autoconfiguration and properties
 - [ ] Webhooks, the suppression list and delivery status lookup

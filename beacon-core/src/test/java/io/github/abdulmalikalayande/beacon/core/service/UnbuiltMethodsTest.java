@@ -1,12 +1,13 @@
 package io.github.abdulmalikalayande.beacon.core.service;
 
 import io.github.abdulmalikalayande.beacon.api.port.DeduplicationStore;
+import io.github.abdulmalikalayande.beacon.core.crypto.ContextEncryptor;
 import io.github.abdulmalikalayande.beacon.core.queue.DatabaseNotificationQueue;
 import io.github.abdulmalikalayande.beacon.core.repository.DeliveryTaskRepository;
+import io.github.abdulmalikalayande.beacon.core.repository.NotificationRequestWriter;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.Clock;
@@ -21,7 +22,8 @@ class UnbuiltMethodsTest {
 
 	private final Clock clock = Clock.fixed(Instant.parse("2026-05-31T03:00:00Z"), ZoneOffset.UTC);
 	private final NotificationServiceImplementation service = new NotificationServiceImplementation(
-			clock, mock(Validator.class), mock(ApplicationEventPublisher.class), mock(DeduplicationStore.class));
+			clock, mock(Validator.class), mock(ContextEncryptor.class), mock(DeduplicationStore.class),
+			mock(NotificationRequestWriter.class), mock(PlatformTransactionManager.class));
 
 	@Test
 	@DisplayName("sendBatch does not return null as if a batch had been accepted")
