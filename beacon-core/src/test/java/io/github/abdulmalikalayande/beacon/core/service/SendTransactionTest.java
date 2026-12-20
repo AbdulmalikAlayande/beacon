@@ -439,7 +439,7 @@ class SendTransactionTest {
 		Queue<DeliveryTask> delivered = new ConcurrentLinkedQueue<>();
 		DatabaseNotificationQueue queue = new DatabaseNotificationQueue(clock, tasks, transactionManager);
 		QueuePoller poller = new QueuePoller(queue, expander(queue), delivered::add, new PollerSettings(Duration.ofMillis(50),
-				Duration.ofMillis(10), 50, Duration.ofSeconds(2), 2, Duration.ofMinutes(5), Duration.ofSeconds(20)));
+				Duration.ofMillis(10), 50, Duration.ofSeconds(2), Map.of(), Duration.ofMinutes(5), Duration.ofSeconds(20)));
 		poller.start();
 		try {
 			host.executeWithoutResult(status -> service.send(request("key-1")));

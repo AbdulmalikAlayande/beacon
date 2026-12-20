@@ -14,7 +14,7 @@ Beacon needs two different things from its database. Workers need a table of pen
 - **`notification_queue`** (entity `DeliveryTaskEntity`) is the work table: one row per channel task. A row is deleted when its task reaches a final state, so the table stays small and fast to poll.
 - **`notification_status`** (entity `NotificationStatusEntity`) is the permanent, append-mostly history of every notification per channel.
 - `notification_status` has `UNIQUE (idempotency_key, channel)`. The same key on a different channel is a legitimate fan-out; the same key on the same channel is a duplicate.
-- Polling uses a partial index: `idx_notification_queue_claim ON notification_queue (priority_rank, available_at) WHERE status = 'QUEUED'`. It replaced an index on `available_at` alone in V3, because claiming goes by priority (register D-146).
+- Polling uses a partial index: `idx_notification_queue_claim_by_channel ON notification_queue (channel, priority_rank, available_at) WHERE status = 'QUEUED'` (V4), because tasks are claimed for each channel separately, by priority (register D-146, D-159).
 - The expand step writes the status record, not the queue: for each task it calls `notificationQueue.enqueue(task)` and then saves a `QUEUED` row to `notification_status`.
 - The work table is called a "queue", not an "outbox", for clarity, and `DeliveryTaskEntity` mirrors the `DeliveryTask` DTO.
 

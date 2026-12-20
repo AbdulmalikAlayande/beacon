@@ -6,6 +6,7 @@ import io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel;
 import io.github.abdulmalikalayande.beacon.api.spi.UserPreferenceResolver;
 import io.github.abdulmalikalayande.beacon.core.config.BeaconCoreTestConfig;
 import io.github.abdulmalikalayande.beacon.core.defaults.DefaultNotificationTypeRegistry;
+import io.github.abdulmalikalayande.beacon.core.delivery.DeliveryHandler;
 import io.github.abdulmalikalayande.beacon.core.expansion.RequestExpander;
 import io.github.abdulmalikalayande.beacon.core.queue.DatabaseNotificationQueue;
 import io.github.abdulmalikalayande.beacon.core.repository.DeliveryTaskRepository;
@@ -31,10 +32,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -123,27 +128,67 @@ class QueuePollerIntegrationTest {
 		});
 	}
 
+	@Test
+	@DisplayName("the SMS provider hangs on more messages than there are threads: email and push still go out")
+	void hangingSms_emailAndPushStillGoOut() {
+		CountDownLatch smsProviderAnswers = new CountDownLatch(1);
+		for (int i = 0; i < 20; i++) {
+			saveTask(NotificationChannel.SMS, "QUEUED", clock.instant(), null);
+		}
+		AtomicInteger hanging = new AtomicInteger();
+		startPoller(task -> {
+			if (task.channel() == NotificationChannel.SMS) {
+				hanging.incrementAndGet();
+				try {
+					smsProviderAnswers.await(120, TimeUnit.SECONDS);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+			}
+			delivered.add(task);
+		});
+		await().atMost(LONG_ENOUGH).until(() -> hanging.get() == PollerSettings.DEFAULT_THREADS);
+
+		saveTask(NotificationChannel.EMAIL, "QUEUED", clock.instant(), null);
+		saveTask(NotificationChannel.PUSH, "QUEUED", clock.instant(), null);
+		try {
+			await().atMost(LONG_ENOUGH).until(() -> delivered.size() >= 2);
+			assertThat(delivered).extracting(DeliveryTask::channel)
+					.containsExactlyInAnyOrder(NotificationChannel.EMAIL, NotificationChannel.PUSH);
+		} finally {
+			smsProviderAnswers.countDown();
+		}
+	}
+
 	private void startPoller() {
+		startPoller(delivered::add);
+	}
+
+	private void startPoller(DeliveryHandler handler) {
 		UserPreferenceResolver resolver = mock(UserPreferenceResolver.class);
 		when(resolver.resolve(anyString())).thenReturn(new NotificationPreference("user-1", null, "+2348012345678", "token",
 				Set.of(NotificationChannel.values()), "Africa/Lagos", null, null));
 		DatabaseNotificationQueue queue = new DatabaseNotificationQueue(clock, tasks, transactionManager);
 		RequestExpander expander = new RequestExpander(clock, transactionManager, requests, statuses, queue, resolver,
 				new DefaultNotificationTypeRegistry(), new RetryPolicy());
-		QueuePoller poller = new QueuePoller(queue, expander, delivered::add, new PollerSettings(Duration.ofMillis(50),
-				Duration.ofMillis(10), 50, Duration.ofSeconds(2), 3, STUCK, Duration.ofSeconds(20)));
+		QueuePoller poller = new QueuePoller(queue, expander, handler, new PollerSettings(Duration.ofMillis(50),
+				Duration.ofMillis(10), 50, Duration.ofSeconds(2), Map.of(), STUCK, Duration.ofSeconds(20)));
 		pollers.add(poller);
 		poller.start();
 	}
 
 	private UUID saveTask(String status, Instant updatedAt, UUID claimId) {
+		return saveTask(NotificationChannel.SMS, status, updatedAt, claimId);
+	}
+
+	private UUID saveTask(NotificationChannel channel, String status, Instant updatedAt, UUID claimId) {
 		UUID id = UUID.randomUUID();
 		Timestamp now = Timestamp.from(clock.instant());
 		jdbcTemplate.update("""
 				INSERT INTO notification_queue (id, notification_id, idempotency_key, user_id, channel, type, priority,
 				    status, available_at, created_at, updated_at, claim_id)
-				VALUES (?, ?, ?, 'user-1', 'SMS', 'OTP', 'HIGH', ?, ?, ?, ?, ?)
-				""", id, UUID.randomUUID(), "key-" + id, status, now, now, Timestamp.from(updatedAt), claimId);
+				VALUES (?, ?, ?, 'user-1', ?, 'OTP', 'HIGH', ?, ?, ?, ?, ?)
+				""", id, UUID.randomUUID(), "key-" + id, channel.name(), status, now, now, Timestamp.from(updatedAt), claimId);
 		return id;
 	}
 }
