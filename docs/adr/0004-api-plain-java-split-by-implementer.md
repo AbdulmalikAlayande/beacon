@@ -37,4 +37,4 @@
 - Packages: `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/`.
 - Validation annotations: `beacon-api/src/main/java/io/github/abdulmalikalayande/beacon/api/request/NotificationRequest.java`, `BatchNotificationRequest.java`, `BatchAudience.java`.
 - Validation at runtime: `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/service/NotificationServiceImplementation.java` (`send`).
-- Not yet true: `beacon-api/pom.xml` depends on `spring-boot-starter` and `hibernate-validator`, `BeaconApiApplication` is a `@SpringBootApplication` class, and `port/NotificationQueue.java` imports Spring's `@Validated` without applying it (register G-01).
+- A Maven Enforcer rule in `beacon-api/pom.xml` fails the build on any dependency other than `jakarta.validation-api`.

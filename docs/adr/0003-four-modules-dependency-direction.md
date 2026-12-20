@@ -38,9 +38,5 @@ Beacon has three kinds of consumer: code that only needs the contracts (types, i
 ## In the code
 
 - `beacon-core` depends on `beacon-api`: `beacon-core/pom.xml`.
-- Not yet true:
-  - The starter does not depend on `beacon-core`, and `beacon-test` depends on no Beacon module (register G-37).
-  - `beacon-api` and the starter use groupId `io.github.abdulmalikalayande.beacon` (G-19).
-  - All four modules still carry an Initializr class, an `application.properties` and `spring-boot-maven-plugin` (G-12, G-40).
-  - `beacon-core` still depends on `spring-boot-starter-webmvc` (G-11).
+- The starter depends on `beacon-core`; `beacon-test` depends on `beacon-api` and `beacon-core`. All four modules inherit the root POM.
 - Not built yet: the starter's auto-configuration and `NotificationWebhookSecurityConfigurer`; the `beacon-test` fixtures.
