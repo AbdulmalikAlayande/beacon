@@ -69,8 +69,8 @@ public class QueuePoller implements SmartLifecycle {
 	/** Kept across restarts: a delivery that outlives a stop still occupies its place. */
 	private final List<Lane> lanes;
 	private volatile ThreadPoolExecutor expanderThread;
-	/** The expansion that was started last, until a round has seen its result. Only rounds use it. */
-	private Future<Integer> expansion;
+	/** The expansion that was started last, until a round has seen its result. */
+	private volatile Future<Integer> expansion;
 	private ThreadPoolTaskScheduler scheduler;
 
 	public QueuePoller(DatabaseNotificationQueue queue, RequestExpander expander, DeliveryHandler handler, PollerSettings settings) {
@@ -114,6 +114,7 @@ public class QueuePoller implements SmartLifecycle {
 	void open() {
 		lanes.forEach(Lane::open);
 		expanderThread = daemonThreads("beacon-expander-", 1);
+		expansion = null; // one from before a restart may hang forever; two at once are safe, as with two servers
 		moreWorkLikely = false;
 		running = true;
 	}
