@@ -60,13 +60,4 @@ public class JdbcDeduplicationStore implements DeduplicationStore {
 		}
 	}
 	
-	@Override
-	public boolean acquireDeliveryLock(String notificationId) {
-		return false;
-	}
-	
-	@Override
-	public void releaseDeliveryLock(String notificationId) {
-	
-	}
 }

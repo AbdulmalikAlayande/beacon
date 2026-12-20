@@ -95,16 +95,6 @@ public class DefaultDeduplicationStore implements DeduplicationStore {
 	}
 	
 	@Override
-	public boolean acquireDeliveryLock(String notificationId) {
-		return false;
-	}
-	
-	@Override
-	public void releaseDeliveryLock(String notificationId) {
-	
-	}
-	
-	@Override
 	public boolean isSeen(String idempotencyKey) {
 		if (StringUtils.isBlank(idempotencyKey))
 			throw new IllegalArgumentException("idempotencyKey must not be null or blank");
