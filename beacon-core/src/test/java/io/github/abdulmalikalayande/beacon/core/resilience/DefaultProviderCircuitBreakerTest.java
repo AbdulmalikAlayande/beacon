@@ -414,8 +414,9 @@ class DefaultProviderCircuitBreakerTest {
                         return task.call();
                     }));
                 }
-                assertThat(ready.await(10, TimeUnit.SECONDS)).as("workers ready").isTrue();
-                start.countDown();
+                boolean allReady = ready.await(10, TimeUnit.SECONDS);
+                start.countDown(); // before the check: a failed one would leave the others waiting forever
+                assertThat(allReady).as("workers ready").isTrue();
                 List<T> results = new ArrayList<>();
                 for (Future<T> future : futures) {
                     results.add(future.get(10, TimeUnit.SECONDS));

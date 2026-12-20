@@ -363,8 +363,9 @@ class DatabaseNotificationQueueTest {
 					}
 				});
 			}
-			assertTrue(ready.await(10, TimeUnit.SECONDS), "threads were not ready in time");
-			start.countDown();
+			boolean allReady = ready.await(10, TimeUnit.SECONDS);
+			start.countDown(); // before the check: a failed one would leave the others waiting forever
+			assertTrue(allReady, "threads were not ready in time");
 			assertTrue(done.await(60, TimeUnit.SECONDS), "threads did not finish in time");
 		}
 		

@@ -34,12 +34,14 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - Delivery is **at least once**. Beacon prevents duplicate requests and keeps two workers off one task, but it cannot rule out a second send after a crash at the wrong moment (below). Providers are not required to be idempotent.
 - No transaction stays open during a slow provider call; the `PROCESSING` status keeps a row claimed after its lock is released.
 - A server that dies after claiming leaves its tasks `PROCESSING` only until the timeout. Counting each recovery in `retry_count` lets the retry limit (item 9) stop a task that crashes the server every time.
-- Because expansion runs before claiming, a request expanded in a tick can be claimed in the same tick, so an OTP is not delayed by an extra poll interval. A busy tick spends time expanding before it delivers anything; that is acceptable at Beacon's scale, and the batch size limits it.
+- Because expansion runs before claiming, a request expanded in a tick can be claimed in the same tick, so an OTP is not delayed by an extra poll interval. A busy tick spends time expanding before it delivers anything; the batch size and the time a round waits for it limit that.
 - A broker-based queue needs no claim or recovery code; it only calls the same delivery handler.
 - Decided 2026-12-20 (register D-144, D-146, D-147):
   - claim order is priority, then oldest first, using a numeric `priority_rank` column with a matching partial index; LOW can wait while higher priorities fill the queue;
   - a round every 2 seconds when idle and 0.1 seconds after the previous one while there is work, at most 50 requests expanded per round, stuck at 5 minutes or more, all configurable;
   - **every channel has delivery threads of its own** (3 each unless set otherwise) and its tasks are claimed separately, so a provider that hangs holds up only its own channel (register D-159). The original specification asks for this in section 5.5; the first version of the poller shared 5 threads between all channels and broke it;
+  - **expanding has a thread of its own.** It asks the host for the user, which can hang. A round waits for it at most 2 seconds (configurable) and then claims and delivers without it. One server still expands one request at a time, so a lookup that hangs does hold up the new requests on that server;
+  - a delivery that outlives a stop still counts towards its channel's limit after a restart;
   - **only as many tasks are claimed as can start at once**. Claiming a full batch and delivering it one by one would make an urgent task wait behind the batch, and tasks would pass their stuck timeout while still waiting, which uses up attempts without trying;
   - the poller has its own threads and does not publish them as beans: a scheduler bean makes Spring Boot leave out the host's own, and sharing the host's would let its jobs hold up Beacon;
   - stopping claims nothing more, then waits up to 20 seconds for running deliveries without interrupting them;
@@ -62,4 +64,5 @@ Hosts run several instances of their application. Each instance polls Beacon's t
 - Tests: `DatabaseNotificationQueueTest`.
 - `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/poller/QueuePoller.java` and `PollerSettings.java`, with `beacon-core/src/main/java/io/github/abdulmalikalayande/beacon/core/delivery/DeliveryHandler.java`. Tests: `QueuePollerTest`, `QueuePollerIntegrationTest`.
 - No bean starts the poller yet: there is no worker to deliver anything.
+- Not built yet: recording the result of a delivery. `DeliveryHandler` gets only the task, so it cannot prove that it still holds the claim when it finishes. That must be solved before a worker is built (register D-160).
 - Not built yet: the retry limit that stops a task which is recovered again and again (item 9).

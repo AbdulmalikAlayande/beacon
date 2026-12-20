@@ -167,10 +167,14 @@ public class RequestExpander {
 		// Only the type of the exception: its message comes from host code and may hold personal data.
 		String reason = failure.getClass().getSimpleName();
 
-		ownTransaction.executeWithoutResult(transaction -> requests.recordFailure(
+		Integer recorded = ownTransaction.execute(transaction -> requests.recordFailure(
 				attempt.notificationId, attempt.attemptsBefore,
 				tryAgain ? RequestStatus.PENDING : RequestStatus.FAILED, reason,
 				tryAgain ? now.plus(retryPolicy.delayAfter(attemptsMade)) : now, now));
+		if (recorded == null || recorded == 0) {
+			log.info("Expanding notification {} failed here ({}), but another server has handled it since", attempt.notificationId, reason);
+			return;
+		}
 		log.warn("Expanding notification {} failed on attempt {} ({}); {}", attempt.notificationId, attemptsMade,
 				reason, tryAgain ? "it will be tried again" : "giving up");
 	}

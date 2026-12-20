@@ -56,6 +56,16 @@ class RetryPolicyTest {
 	}
 
 	@Test
+	@DisplayName("delays too long to calculate with are rejected at once, and the longest allowed one works")
+	void extremeDelays() {
+		Duration tooLong = Duration.ofSeconds(Long.MAX_VALUE / 1000 + 1);
+		assertThatThrownBy(() -> new RetryPolicy(5, tooLong, tooLong, () -> 0.0)).isInstanceOf(IllegalArgumentException.class);
+
+		Duration longest = Duration.ofMillis(Long.MAX_VALUE);
+		assertThat(new RetryPolicy(5, longest.minusMillis(1), longest, () -> 0.999).delayAfter(2)).isEqualTo(longest);
+	}
+
+	@Test
 	@DisplayName("settings that cannot work are rejected")
 	void badSettingsAreRejected() {
 		assertThatThrownBy(() -> new RetryPolicy(0, BASE, MAX, () -> 0.0)).isInstanceOf(IllegalArgumentException.class);
