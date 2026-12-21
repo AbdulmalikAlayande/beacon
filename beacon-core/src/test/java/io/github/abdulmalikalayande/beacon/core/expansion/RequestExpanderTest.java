@@ -3,7 +3,6 @@ package io.github.abdulmalikalayande.beacon.core.expansion;
 import io.github.abdulmalikalayande.beacon.api.dto.DeliveryTask;
 import io.github.abdulmalikalayande.beacon.api.dto.NotificationPreference;
 import io.github.abdulmalikalayande.beacon.api.enums.NotificationChannel;
-import io.github.abdulmalikalayande.beacon.api.port.NotificationQueue;
 import io.github.abdulmalikalayande.beacon.api.spi.UserPreferenceResolver;
 import io.github.abdulmalikalayande.beacon.core.config.BeaconCoreTestConfig;
 import io.github.abdulmalikalayande.beacon.core.defaults.DefaultNotificationTypeRegistry;
@@ -315,20 +314,14 @@ class RequestExpanderTest {
 	@Test
 	@DisplayName("if one channel cannot be queued, none is: no half-sent notification is left behind")
 	void failureHalfway_leavesNothingBehind() {
-		NotificationQueue realQueue = new DatabaseNotificationQueue(clock, tasks, transactionManager);
 		AtomicInteger calls = new AtomicInteger();
-		NotificationQueue failsOnTheSecondTask = new NotificationQueue() {
+		DatabaseNotificationQueue failsOnTheSecondTask = new DatabaseNotificationQueue(clock, tasks, transactionManager) {
 			@Override
 			public void enqueue(DeliveryTask task) {
 				if (calls.incrementAndGet() == 2) {
 					throw new IllegalStateException("queue is down");
 				}
-				realQueue.enqueue(task);
-			}
-
-			@Override
-			public void enqueueDead(DeliveryTask task, String reason) {
-				throw new UnsupportedOperationException();
+				super.enqueue(task);
 			}
 		};
 		request("key-1").channels("EMAIL,SMS,PUSH").save();
@@ -342,7 +335,7 @@ class RequestExpanderTest {
 	@Test
 	@DisplayName("a database error during expansion is recorded too, although it ruins that transaction")
 	void databaseError_isStillRecorded() {
-		NotificationQueue breaksTheTransaction = mock(NotificationQueue.class, invocation -> {
+		DatabaseNotificationQueue breaksTheTransaction = mock(DatabaseNotificationQueue.class, invocation -> {
 			jdbcTemplate.execute("SELECT * FROM no_such_table");
 			return null;
 		});
@@ -369,7 +362,7 @@ class RequestExpanderTest {
 			}
 		};
 
-		new RequestExpander(clock, transactionManager, requests, statuses, mock(NotificationQueue.class), resolver,
+		new RequestExpander(clock, transactionManager, requests, statuses, mock(DatabaseNotificationQueue.class), resolver,
 				new DefaultNotificationTypeRegistry(), otherServerIsFaster).expandReady(1);
 
 		assertThat(output.getAll()).contains("another server").doesNotContain("it will be tried again");
@@ -438,7 +431,7 @@ class RequestExpanderTest {
 
 	// ---- helpers ----
 
-	private RequestExpander expanderUsing(NotificationQueue queue) {
+	private RequestExpander expanderUsing(DatabaseNotificationQueue queue) {
 		return new RequestExpander(clock, transactionManager, requests, statuses, queue, resolver,
 				new DefaultNotificationTypeRegistry(),
 				new RetryPolicy(5, Duration.ofSeconds(30), Duration.ofHours(1), () -> 0.0));

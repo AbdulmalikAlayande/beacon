@@ -105,6 +105,42 @@ public class DatabaseNotificationQueue implements NotificationQueue {
 	}
 	
 	/**
+	 * Removes a task that needs nothing more, if it is still held by the claim it was taken under.
+	 *
+	 * @return false if the task was recovered or taken by another server in the meantime; it is left alone then
+	 */
+	public boolean finish(ClaimedTask claimed) {
+		Integer removed = ownTransaction.execute(transaction ->
+				deliveryTaskRepository.deleteClaimed(claimed.task().taskId(), claimed.claimId()));
+		return removed != null && removed == 1;
+	}
+
+	/**
+	 * Gives a task back to be tried again later, if it is still held by the claim it was taken under.
+	 *
+	 * @param countsAsAttempt whether this uses up one of the task's attempts
+	 * @return false if the task was recovered or taken by another server in the meantime; it is left alone then
+	 */
+	public boolean putBack(ClaimedTask claimed, Instant availableAt, boolean countsAsAttempt) {
+		Integer changed = ownTransaction.execute(transaction -> deliveryTaskRepository.releaseClaimed(
+				claimed.task().taskId(), claimed.claimId(), availableAt, countsAsAttempt ? 1 : 0, clock.instant()));
+		return changed != null && changed == 1;
+	}
+
+	/**
+	 * Puts a task that came back from a broker in the database again, to be tried later. A broker can
+	 * be so quick that the task's row has not been removed yet; the row is then reused, and whoever
+	 * was about to remove it no longer can.
+	 *
+	 * @param countsAsAttempt whether this uses up one of the task's attempts
+	 */
+	public void enqueueAgain(DeliveryTask task, Instant availableAt, boolean countsAsAttempt) {
+		ownTransaction.executeWithoutResult(transaction -> deliveryTaskRepository.saveAgain(task.taskId(), task.notificationId(),
+				task.idempotencyKey(), task.userId(), task.channel().name(), task.type().name(), task.priority().name(),
+				task.encryptedContext(), task.retryCount() + (countsAsAttempt ? 1 : 0), availableAt, task.createdAt(), clock.instant()));
+	}
+
+	/**
 	 * Puts tasks back in the queue that have been {@code PROCESSING} for {@code timeout} or longer,
 	 * because the server that took them has probably died. Each recovery counts as an attempt.
 	 *

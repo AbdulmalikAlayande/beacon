@@ -16,13 +16,15 @@ The default queue is a database table, but a host may replace it with Kafka, Rab
 - Whoever builds tasks (the expand step) builds `DeliveryTask`s and never touches the entity or its repository.
 - `DeliveryTask` carries: `UUID taskId`, `UUID notificationId`, idempotency key, user ID, channel, type, priority, encrypted context, retry count, `createdAt`, `availableAt`.
 - It does not carry `status` or `updated_at`; those are bookkeeping for the database queue only.
-- `enqueue` returns nothing and throws on failure.
+- `enqueue` returns nothing and throws on failure. For a broker it returns only once the broker has confirmed the message.
+- **Tasks always wait in the database, also with a broker** (2026-12-20, register D-160). The expand step writes them to `notification_queue`. With a broker, the queue poller sends each task on when it is due (`QueueForwarder`) and then removes the row. The host's listener hands the message to `DeliveryHandler` (`beacon-api/port`). If the delivery must be tried again, `BrokerDeliveryHandler` puts the task back in the table.
 
 ## Consequences
 
 - Any queue implementation can be swapped in without touching the code that builds tasks.
 - The database queue's bookkeeping columns stay private to it.
-- A failed `enqueue` throws, which rolls back the transaction that is writing the tasks; a failure cannot be silently ignored.
+- A failed `enqueue` throws. In the database that rolls back the transaction that is writing the tasks; from a broker it leaves the task in the table, to be offered again 10 seconds later without using up an attempt.
+- A crash after the broker took a task and before its row is removed sends the task to the broker twice. The worker lock (register D-161, not built yet) is for that.
 - The port has no `enqueueDelayed`, because `availableAt` already expresses a delay (register D-148).
 
 ## Alternatives rejected

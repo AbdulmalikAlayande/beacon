@@ -331,6 +331,81 @@ class DatabaseNotificationQueueTest {
 	}
 	
 	// ================================================================
+	// WHAT HAPPENS TO A TASK AFTER IT WAS WORKED ON
+	// ================================================================
+
+	@Test
+	@DisplayName("a finished task is removed, and only that one")
+	void finish_removesTheRow() {
+		UUID id = row().availableAt(now().minusSeconds(10)).save();
+		UUID other = row().save();
+		ClaimedTask claimed = queue.claim(NotificationChannel.EMAIL, 2).getFirst();
+		assertThat(claimed.task().taskId()).isEqualTo(id);
+
+		assertThat(queue.finish(claimed)).isTrue();
+
+		assertThat(jdbcTemplate.queryForList("SELECT id FROM notification_queue", UUID.class)).containsExactly(other);
+	}
+
+	@Test
+	@DisplayName("a task put back waits for its time, without a claim, and the attempt is counted only if there was one")
+	void putBack_waitsAgain() {
+		Instant later = now().plusSeconds(90);
+		for (boolean counts : List.of(true, false)) {
+			UUID id = row().retryCount(2).save();
+			ClaimedTask claimed = queue.claim(NotificationChannel.EMAIL, 1).getFirst();
+
+			assertThat(queue.putBack(claimed, later, counts)).isTrue();
+
+			assertThat(stored(id)).containsEntry("status", "QUEUED").containsEntry("claim_id", null)
+					.containsEntry("retry_count", counts ? 3 : 2).containsEntry("available_at", Timestamp.from(later));
+			assertThat(queue.claim(NotificationChannel.EMAIL, 1)).isEmpty();
+		}
+	}
+
+	@Test
+	@DisplayName("a server that lost its claim can neither remove the task nor put it back")
+	void lostClaim_cannotTouchTheTask() {
+		UUID id = row().save();
+		ClaimedTask lost = queue.claim(NotificationChannel.EMAIL, 1).getFirst();
+		jdbcTemplate.update("UPDATE notification_queue SET updated_at = ?", Timestamp.from(now().minus(TIMEOUT)));
+		queue.recoverStuck(TIMEOUT);
+		assertThat(queue.claim(NotificationChannel.EMAIL, 1)).hasSize(1); // another server has it now
+		Map<String, Object> before = stored(id);
+
+		assertThat(queue.finish(lost)).isFalse();
+		assertThat(queue.putBack(lost, now(), true)).isFalse();
+
+		assertThat(stored(id)).isEqualTo(before).containsEntry("status", "PROCESSING");
+	}
+
+	@Test
+	@DisplayName("a task that came back from a broker waits in the database again with every field")
+	void enqueueAgain_savesTheTask() {
+		DeliveryTask task = deliveryTask("{}", NotificationChannel.SMS);
+		Instant later = now().plusSeconds(90);
+
+		queue.enqueueAgain(task, later, true);
+
+		assertRowMatchesTask(new DeliveryTask(task.taskId(), task.notificationId(), task.idempotencyKey(), task.userId(),
+				task.channel(), task.type(), task.priority(), task.encryptedContext(), task.retryCount() + 1, task.createdAt(), later));
+	}
+
+	@Test
+	@DisplayName("if the row has not been removed yet it is reused, and whoever was about to remove it no longer can")
+	void enqueueAgain_whileTheRowIsStillClaimed() {
+		UUID id = row().save(); // without a context, so that a missing one is covered too
+		ClaimedTask forwarding = queue.claim(NotificationChannel.EMAIL, 1).getFirst();
+		Instant later = now().plusSeconds(90);
+
+		queue.enqueueAgain(forwarding.task(), later, true);
+
+		assertThat(queue.finish(forwarding)).isFalse();
+		assertThat(stored(id)).containsEntry("status", "QUEUED").containsEntry("claim_id", null)
+				.containsEntry("retry_count", 1).containsEntry("available_at", Timestamp.from(later));
+	}
+
+	// ================================================================
 	// 4. CONCURRENCY: SEVERAL SERVERS AT ONCE
 	// ================================================================
 	
